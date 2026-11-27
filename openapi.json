@@ -1,0 +1,1932 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BookNest API",
+    "description": "REST API книжного клуба университета BookNest (Лабораторная работа 7). Ресурсы: книги и авторы с полным CRUD, фильтрацией, сортировкой и пагинацией.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Проверка работоспособности сервиса",
+        "description": "Возвращает текущий статус работы BookNest API и версию приложения.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books": {
+      "get": {
+        "tags": [
+          "Books"
+        ],
+        "summary": "Список книг каталога",
+        "description": "Возвращает постраничный список книг с поддержкой полнотекстового поиска (`q`), фильтрации по жанру (`genre`) и наличию свободных экземпляров (`available_only`), а также многополевой сортировки (`sort`, например `-year,title`).",
+        "operationId": "list_books_api_v1_books_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Поиск по названию, описанию или ISBN",
+              "examples": [
+                "Чистый код"
+              ],
+              "title": "Q"
+            },
+            "description": "Поиск по названию, описанию или ISBN"
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "programming",
+                    "architecture",
+                    "computer-science",
+                    "methodology",
+                    "fiction",
+                    "science"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Фильтр по жанру книги",
+              "examples": [
+                "programming"
+              ],
+              "title": "Genre"
+            },
+            "description": "Фильтр по жанру книги"
+          },
+          {
+            "name": "available_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Показать только книги со свободными экземплярами (> 0)",
+              "default": false,
+              "title": "Available Only"
+            },
+            "description": "Показать только книги со свободными экземплярами (> 0)"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Сортировка по одному или нескольким полям через запятую (префикс '-' для убывания). Допустимые поля: id, title, year, pages, available_copies, created_at.",
+              "examples": [
+                "-year,title"
+              ],
+              "title": "Sort"
+            },
+            "description": "Сортировка по одному или нескольким полям через запятую (префикс '-' для убывания). Допустимые поля: id, title, year, pages, available_copies, created_at."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Номер страницы (начиная с 1)",
+              "examples": [
+                1
+              ],
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Номер страницы (начиная с 1)"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Количество элементов на странице (от 1 до 100)",
+              "examples": [
+                10
+              ],
+              "default": 10,
+              "title": "Size"
+            },
+            "description": "Количество элементов на странице (от 1 до 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_BookRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры запроса или сортировки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Books"
+        ],
+        "summary": "Создание новой книги",
+        "description": "Добавляет новую книгу в каталог. Проверяет существование автора (`author_id`), уникальность ISBN (409 при дублировании) и ограничения Pydantic (422).",
+        "operationId": "create_book_api_v1_books_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRead"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Указанный автор не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Книга с таким ISBN уже существует",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации данных",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/books/{book_id}": {
+      "get": {
+        "tags": [
+          "Books"
+        ],
+        "summary": "Детали книги по идентификатору",
+        "description": "Возвращает полную публичную карточку книги. Если книга не найдена — код 404.",
+        "operationId": "get_book_api_v1_books__book_id__get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор книги",
+              "examples": [
+                1
+              ],
+              "title": "Book Id"
+            },
+            "description": "Идентификатор книги"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRead"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Книга не найдена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректный идентификатор",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Books"
+        ],
+        "summary": "Частичное обновление книги",
+        "description": "Обновляет только поля, явно переданные в теле запроса. Проверяет существование книги (404), нового автора (404), уникальность ISBN (409) и согласованность экземпляров (422).",
+        "operationId": "update_book_api_v1_books__book_id__patch",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор книги",
+              "examples": [
+                1
+              ],
+              "title": "Book Id"
+            },
+            "description": "Идентификатор книги"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookRead"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Книга или указанный автор не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт уникальности ISBN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации данных",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Books"
+        ],
+        "summary": "Удаление книги",
+        "description": "Удаляет книгу из каталога и возвращает пустой ответ с кодом 204 No Content.",
+        "operationId": "delete_book_api_v1_books__book_id__delete",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор книги",
+              "examples": [
+                1
+              ],
+              "title": "Book Id"
+            },
+            "description": "Идентификатор книги"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Книга не найдена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/authors": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Список авторов",
+        "description": "Возвращает постраничный список авторов с фильтрацией по поисковой строке (`q`), стране (`country`) и многополевой сортировкой (`sort`).",
+        "operationId": "list_authors_api_v1_authors_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Поиск по имени или биографии автора",
+              "examples": [
+                "Мартин"
+              ],
+              "title": "Q"
+            },
+            "description": "Поиск по имени или биографии автора"
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Фильтр по стране автора",
+              "examples": [
+                "США"
+              ],
+              "title": "Country"
+            },
+            "description": "Фильтр по стране автора"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Сортировка по одному или нескольким полям через запятую (префикс '-' для убывания). Допустимые поля: id, full_name, country, birth_year, created_at.",
+              "examples": [
+                "full_name,-birth_year"
+              ],
+              "title": "Sort"
+            },
+            "description": "Сортировка по одному или нескольким полям через запятую (префикс '-' для убывания). Допустимые поля: id, full_name, country, birth_year, created_at."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Номер страницы (начиная с 1)",
+              "examples": [
+                1
+              ],
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Номер страницы (начиная с 1)"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Количество элементов на странице (от 1 до 100)",
+              "examples": [
+                10
+              ],
+              "default": 10,
+              "title": "Size"
+            },
+            "description": "Количество элементов на странице (от 1 до 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_AuthorRead_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры запроса или сортировки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Создание нового автора",
+        "description": "Создаёт нового автора в каталоге. Возвращает 201 Created, 409 Conflict при дублировании пары (full_name, birth_year) и 422 при ошибках валидации.",
+        "operationId": "create_author_api_v1_authors_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Автор уже существует",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации данных",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/authors/{author_id}": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Детали автора по идентификатору",
+        "description": "Возвращает публичный профиль автора. Если автор не найден — код 404.",
+        "operationId": "get_author_api_v1_authors__author_id__get",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор автора",
+              "examples": [
+                1
+              ],
+              "title": "Author Id"
+            },
+            "description": "Идентификатор автора"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorRead"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Автор не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректный идентификатор",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Частичное обновление автора",
+        "description": "Обновляет только переданные поля автора. Возвращает 404, 409 или 422 при ошибках.",
+        "operationId": "update_author_api_v1_authors__author_id__patch",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор автора",
+              "examples": [
+                1
+              ],
+              "title": "Author Id"
+            },
+            "description": "Идентификатор автора"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorRead"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Автор не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт уникальности автора",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации данных",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Удаление автора",
+        "description": "Удаляет автора и возвращает 204 No Content без тела. Если у автора есть связанные книги в каталоге — возвращает 409 Conflict.",
+        "operationId": "delete_author_api_v1_authors__author_id__delete",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор автора",
+              "examples": [
+                1
+              ],
+              "title": "Author Id"
+            },
+            "description": "Идентификатор автора"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Автор не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Нельзя удалить автора, у которого есть книги",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/authors/{author_id}/books": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "summary": "Список книг указанного автора",
+        "description": "Возвращает постраничный список книг конкретного автора с поддержкой фильтрации и сортировки. Если автор не найден — код 404.",
+        "operationId": "list_author_books_api_v1_authors__author_id__books_get",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор автора",
+              "examples": [
+                1
+              ],
+              "title": "Author Id"
+            },
+            "description": "Идентификатор автора"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Поиск по названию, описанию или ISBN",
+              "title": "Q"
+            },
+            "description": "Поиск по названию, описанию или ISBN"
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "programming",
+                    "architecture",
+                    "computer-science",
+                    "methodology",
+                    "fiction",
+                    "science"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Фильтр по жанру",
+              "title": "Genre"
+            },
+            "description": "Фильтр по жанру"
+          },
+          {
+            "name": "available_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Только книги со свободными экземплярами",
+              "default": false,
+              "title": "Available Only"
+            },
+            "description": "Только книги со свободными экземплярами"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Сортировка книг (id, title, year, pages, available_copies, created_at)",
+              "title": "Sort"
+            },
+            "description": "Сортировка книг (id, title, year, pages, available_copies, created_at)"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Номер страницы (начиная с 1)",
+              "examples": [
+                1
+              ],
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Номер страницы (начиная с 1)"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Количество элементов на странице (от 1 до 100)",
+              "examples": [
+                10
+              ],
+              "default": 10,
+              "title": "Size"
+            },
+            "description": "Количество элементов на странице (от 1 до 100)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_BookRead_"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Автор не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректные параметры запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuthorCreate": {
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Full Name",
+            "description": "Полное имя автора",
+            "examples": [
+              "Роберт К. Мартин"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Country",
+            "description": "Страна происхождения автора",
+            "examples": [
+              "США"
+            ]
+          },
+          "birth_year": {
+            "type": "integer",
+            "maximum": 2026.0,
+            "minimum": 1000.0,
+            "title": "Birth Year",
+            "description": "Год рождения автора",
+            "examples": [
+              1952
+            ]
+          },
+          "death_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2026.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Year",
+            "description": "Год смерти автора (если применимо)",
+            "examples": [
+              null
+            ]
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio",
+            "description": "Краткая биография автора",
+            "examples": [
+              "Инженер-программист, соавтор Agile Manifesto и автор книги «Чистый код»."
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "full_name",
+          "country",
+          "birth_year"
+        ],
+        "title": "AuthorCreate",
+        "description": "Schema for creating a new author via POST /api/v1/authors.",
+        "examples": [
+          {
+            "bio": "Специалист по архитектуре ПО и автор классической книги «Рефакторинг».",
+            "birth_year": 1963,
+            "country": "Великобритания",
+            "full_name": "Мартин Фаулер"
+          }
+        ]
+      },
+      "AuthorRead": {
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Full Name",
+            "description": "Полное имя автора",
+            "examples": [
+              "Роберт К. Мартин"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Country",
+            "description": "Страна происхождения автора",
+            "examples": [
+              "США"
+            ]
+          },
+          "birth_year": {
+            "type": "integer",
+            "maximum": 2026.0,
+            "minimum": 1000.0,
+            "title": "Birth Year",
+            "description": "Год рождения автора",
+            "examples": [
+              1952
+            ]
+          },
+          "death_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2026.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Year",
+            "description": "Год смерти автора (если применимо)",
+            "examples": [
+              null
+            ]
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio",
+            "description": "Краткая биография автора",
+            "examples": [
+              "Инженер-программист, соавтор Agile Manifesto и автор книги «Чистый код»."
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Id",
+            "description": "Уникальный идентификатор автора",
+            "examples": [
+              1
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "Дата и время добавления записи (UTC)"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "Дата и время последнего обновления записи (UTC)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_name",
+          "country",
+          "birth_year",
+          "id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AuthorRead",
+        "description": "Public representation of an author returned by the API."
+      },
+      "AuthorUpdate": {
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name",
+            "description": "Обновлённое полное имя автора"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country",
+            "description": "Обновлённая страна автора"
+          },
+          "birth_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2026.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Year",
+            "description": "Обновлённый год рождения"
+          },
+          "death_year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2026.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Year",
+            "description": "Обновлённый год смерти"
+          },
+          "bio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio",
+            "description": "Обновлённая биография"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AuthorUpdate",
+        "description": "Schema for partial update of an author via PATCH /api/v1/authors/{id}.",
+        "examples": [
+          {
+            "bio": "Обновлённая биография автора в каталоге BookNest."
+          }
+        ]
+      },
+      "BookCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "Название книги",
+            "examples": [
+              "Чистый код: создание, анализ и рефакторинг"
+            ]
+          },
+          "author_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Author Id",
+            "description": "Идентификатор автора из ресурса /api/v1/authors",
+            "examples": [
+              1
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Isbn",
+            "description": "Уникальный ISBN-10 или ISBN-13 книги",
+            "examples": [
+              "978-5-4461-0960-9"
+            ]
+          },
+          "genre": {
+            "type": "string",
+            "enum": [
+              "programming",
+              "architecture",
+              "computer-science",
+              "methodology",
+              "fiction",
+              "science"
+            ],
+            "title": "Genre",
+            "description": "Жанр книги из допустимого перечня",
+            "examples": [
+              "programming"
+            ]
+          },
+          "year": {
+            "type": "integer",
+            "maximum": 2026.0,
+            "minimum": 1450.0,
+            "title": "Year",
+            "description": "Год издания",
+            "examples": [
+              2019
+            ]
+          },
+          "pages": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Pages",
+            "description": "Количество страниц",
+            "examples": [
+              464
+            ]
+          },
+          "total_copies": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Total Copies",
+            "description": "Общее количество экземпляров в библиотеке",
+            "examples": [
+              5
+            ]
+          },
+          "available_copies": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Available Copies",
+            "description": "Количество свободных экземпляров, доступных к выдаче",
+            "examples": [
+              3
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Аннотация книги",
+            "examples": [
+              "Практическое руководство по написанию чистого и поддерживаемого кода."
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "author_id",
+          "isbn",
+          "genre",
+          "year",
+          "pages",
+          "total_copies",
+          "available_copies"
+        ],
+        "title": "BookCreate",
+        "description": "Schema for creating a new book via POST /api/v1/books.",
+        "examples": [
+          {
+            "author_id": 1,
+            "available_copies": 4,
+            "description": "Искусство разработки программного обеспечения от Роберта Мартина.",
+            "genre": "architecture",
+            "isbn": "978-5-4461-0772-8",
+            "pages": 352,
+            "title": "Чистая архитектура",
+            "total_copies": 4,
+            "year": 2018
+          }
+        ]
+      },
+      "BookRead": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "Название книги",
+            "examples": [
+              "Чистый код: создание, анализ и рефакторинг"
+            ]
+          },
+          "author_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Author Id",
+            "description": "Идентификатор автора из ресурса /api/v1/authors",
+            "examples": [
+              1
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Isbn",
+            "description": "Уникальный ISBN-10 или ISBN-13 книги",
+            "examples": [
+              "978-5-4461-0960-9"
+            ]
+          },
+          "genre": {
+            "type": "string",
+            "enum": [
+              "programming",
+              "architecture",
+              "computer-science",
+              "methodology",
+              "fiction",
+              "science"
+            ],
+            "title": "Genre",
+            "description": "Жанр книги из допустимого перечня",
+            "examples": [
+              "programming"
+            ]
+          },
+          "year": {
+            "type": "integer",
+            "maximum": 2026.0,
+            "minimum": 1450.0,
+            "title": "Year",
+            "description": "Год издания",
+            "examples": [
+              2019
+            ]
+          },
+          "pages": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Pages",
+            "description": "Количество страниц",
+            "examples": [
+              464
+            ]
+          },
+          "total_copies": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Total Copies",
+            "description": "Общее количество экземпляров в библиотеке",
+            "examples": [
+              5
+            ]
+          },
+          "available_copies": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Available Copies",
+            "description": "Количество свободных экземпляров, доступных к выдаче",
+            "examples": [
+              3
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Аннотация книги",
+            "examples": [
+              "Практическое руководство по написанию чистого и поддерживаемого кода."
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Id",
+            "description": "Уникальный идентификатор книги",
+            "examples": [
+              1
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "Дата и время создания записи (UTC)"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At",
+            "description": "Дата и время последнего обновления (UTC)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "author_id",
+          "isbn",
+          "genre",
+          "year",
+          "pages",
+          "total_copies",
+          "available_copies",
+          "id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "BookRead",
+        "description": "Public representation of a book returned by the API (hides internal storage fields)."
+      },
+      "BookUpdate": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "author_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Id"
+          },
+          "isbn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isbn"
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "programming",
+                  "architecture",
+                  "computer-science",
+                  "methodology",
+                  "fiction",
+                  "science"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genre"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2026.0,
+                "minimum": 1450.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "total_copies": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Copies"
+          },
+          "available_copies": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Copies"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BookUpdate",
+        "description": "Schema for partial update of a book via PATCH /api/v1/books/{id}.",
+        "examples": [
+          {
+            "available_copies": 2,
+            "description": "Обновлённое описание книги в каталоге BookNest."
+          }
+        ]
+      },
+      "ErrorDetail": {
+        "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field",
+            "description": "Имя поля, вызвавшего ошибку"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Человекочитаемое описание ошибки"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "description": "Structured detail item for validation or domain errors."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "description": "Машиночитаемый код ошибки"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Краткое описание проблемы"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": "array",
+            "title": "Details",
+            "description": "Дополнительные сведения об ошибке"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "description": "Unified error response format returned by centralized exception handlers."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "Статус работоспособности сервиса",
+            "examples": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "title": "Service",
+            "description": "Название сервиса",
+            "examples": [
+              "BookNest API"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "Версия API",
+            "examples": [
+              "1.0.0"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "description": "Service health check response."
+      },
+      "PaginatedResponse_AuthorRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorRead"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Список элементов на текущей странице"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total",
+            "description": "Общее количество элементов с учётом фильтров"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page",
+            "description": "Номер текущей страницы (начиная с 1)"
+          },
+          "size": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "description": "Размер страницы"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "PaginatedResponse[AuthorRead]"
+      },
+      "PaginatedResponse_BookRead_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BookRead"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Список элементов на текущей странице"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total",
+            "description": "Общее количество элементов с учётом фильтров"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page",
+            "description": "Номер текущей страницы (начиная с 1)"
+          },
+          "size": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "description": "Размер страницы"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "size"
+        ],
+        "title": "PaginatedResponse[BookRead]"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
