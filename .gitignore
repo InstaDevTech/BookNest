@@ -2,3 +2,9 @@ COMMITS.txt
 TASK.txt
 node_modules/
 dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
