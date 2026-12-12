@@ -3,9 +3,10 @@
 from collections.abc import Generator
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.config import settings
 from app.main import create_app
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
@@ -163,6 +164,33 @@ def test_authors_crud_and_nested_books(client: TestClient) -> None:
     ok_delete = client.delete(f"/api/v1/authors/{author['id']}")
     assert ok_delete.status_code == 204
     assert ok_delete.content == b""
+
+
+def test_patch_rejects_explicit_null_on_required_fields(client: TestClient) -> None:
+    # Non-nullable book fields cannot be explicitly set to null
+    bad_book_patch = client.patch("/api/v1/books/1", json={"title": None})
+    assert bad_book_patch.status_code == 422
+    assert bad_book_patch.json()["error"] == "VALIDATION_ERROR"
+
+    # Nullable book field (description) can be cleared with null
+    ok_book_patch = client.patch("/api/v1/books/1", json={"description": None})
+    assert ok_book_patch.status_code == 200
+    assert ok_book_patch.json()["description"] is None
+
+    # Cross-field merged validation on partial book update -> 422
+    bad_copies = client.patch("/api/v1/books/1", json={"available_copies": 99})
+    assert bad_copies.status_code == 422
+    assert bad_copies.json()["error"] == "VALIDATION_ERROR"
+
+    # Non-nullable author fields cannot be explicitly set to null
+    bad_author_patch = client.patch("/api/v1/authors/1", json={"full_name": None})
+    assert bad_author_patch.status_code == 422
+    assert bad_author_patch.json()["error"] == "VALIDATION_ERROR"
+
+    # Cross-field merged validation on partial author update -> 422
+    bad_death = client.patch("/api/v1/authors/1", json={"death_year": 1900})
+    assert bad_death.status_code == 422
+    assert bad_death.json()["error"] == "VALIDATION_ERROR"
 
 
 def test_rate_limit_middleware_triggers_429() -> None:

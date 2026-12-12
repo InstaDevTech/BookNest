@@ -141,8 +141,12 @@ class AuthorUpdate(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_partial_life_years(self) -> "AuthorUpdate":
-        """Validate years if both are supplied in the same PATCH request."""
+    def validate_partial_constraints(self) -> "AuthorUpdate":
+        """Reject explicit null on non-nullable fields and validate life years."""
+        for field_name in ("full_name", "country", "birth_year"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Поле «{field_name}» не может быть null")
+
         if (
             self.birth_year is not None
             and self.death_year is not None

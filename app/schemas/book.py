@@ -198,8 +198,22 @@ class BookUpdate(BaseModel):
         return validate_isbn_format(value)
 
     @model_validator(mode="after")
-    def check_partial_copies(self) -> "BookUpdate":
-        """Ensure available_copies <= total_copies if both are provided together."""
+    def check_partial_constraints(self) -> "BookUpdate":
+        """Reject explicit null on non-nullable fields and validate copies consistency."""
+        non_nullable = (
+            "title",
+            "author_id",
+            "isbn",
+            "genre",
+            "year",
+            "pages",
+            "total_copies",
+            "available_copies",
+        )
+        for field_name in non_nullable:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"Поле «{field_name}» не может быть null")
+
         if (
             self.available_copies is not None
             and self.total_copies is not None
