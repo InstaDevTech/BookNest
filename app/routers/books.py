@@ -171,6 +171,7 @@ def update_book(
     description="Удаляет книгу из каталога и возвращает пустой ответ с кодом 204 No Content.",
     responses={
         404: {"model": ErrorResponse, "description": "Книга не найдена"},
+        422: {"model": ErrorResponse, "description": "Некорректный идентификатор"},
         429: {"model": ErrorResponse, "description": "Превышен лимит запросов"},
     },
 )

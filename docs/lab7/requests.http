@@ -83,3 +83,20 @@ Content-Type: application/json
   "birth_year": 1938,
   "bio": "Автор фундаментальной монографии «Искусство программирования»."
 }
+
+### 13. Get Missing Author (404 Not Found)
+GET http://127.0.0.1:8000/api/v1/authors/9999
+
+### 14. Partial Update Author (200 OK)
+PATCH http://127.0.0.1:8000/api/v1/authors/7
+Content-Type: application/json
+
+{
+  "bio": "Почётный профессор Стэнфордского университета."
+}
+
+### 15. Delete Author With Linked Books (409 Conflict)
+DELETE http://127.0.0.1:8000/api/v1/authors/1
+
+### 16. Delete Author Without Books (204 No Content)
+DELETE http://127.0.0.1:8000/api/v1/authors/7

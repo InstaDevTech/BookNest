@@ -433,8 +433,8 @@
               }
             }
           },
-          "429": {
-            "description": "Превышен лимит запросов",
+          "422": {
+            "description": "Некорректный идентификатор",
             "content": {
               "application/json": {
                 "schema": {
@@ -443,12 +443,12 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "429": {
+            "description": "Превышен лимит запросов",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -843,8 +843,8 @@
               }
             }
           },
-          "429": {
-            "description": "Превышен лимит запросов",
+          "422": {
+            "description": "Некорректный идентификатор",
             "content": {
               "application/json": {
                 "schema": {
@@ -853,12 +853,12 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "429": {
+            "description": "Превышен лимит запросов",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1767,19 +1767,6 @@
         "title": "ErrorResponse",
         "description": "Unified error response format returned by centralized exception handlers."
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -1893,39 +1880,6 @@
           "size"
         ],
         "title": "PaginatedResponse[BookRead]"
-      },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
       }
     }
   }

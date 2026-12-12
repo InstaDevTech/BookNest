@@ -221,6 +221,7 @@ def update_author(
             "model": ErrorResponse,
             "description": "Нельзя удалить автора, у которого есть книги",
         },
+        422: {"model": ErrorResponse, "description": "Некорректный идентификатор"},
         429: {"model": ErrorResponse, "description": "Превышен лимит запросов"},
     },
 )
