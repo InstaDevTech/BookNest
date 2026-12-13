@@ -1,0 +1,102 @@
+### 1. Health Check (200 OK)
+GET http://127.0.0.1:8000/health
+
+### 2. List Books with Filters, Pagination & Multi-field Sort (200 OK)
+GET http://127.0.0.1:8000/api/v1/books?genre=architecture&available_only=true&page=1&size=5&sort=-year,title
+
+### 3. Get Book Details (200 OK)
+GET http://127.0.0.1:8000/api/v1/books/1
+
+### 4. Get Missing Book (404 Not Found)
+GET http://127.0.0.1:8000/api/v1/books/9999
+
+### 5. Create Book (201 Created)
+POST http://127.0.0.1:8000/api/v1/books
+Content-Type: application/json
+
+{
+  "title": "Чистая архитектура",
+  "author_id": 1,
+  "isbn": "978-5-4461-0772-8",
+  "genre": "architecture",
+  "year": 2018,
+  "pages": 352,
+  "total_copies": 4,
+  "available_copies": 4,
+  "description": "Искусство разработки программного обеспечения."
+}
+
+### 6. Duplicate ISBN (409 Conflict)
+POST http://127.0.0.1:8000/api/v1/books
+Content-Type: application/json
+
+{
+  "title": "Дубликат по ISBN",
+  "author_id": 1,
+  "isbn": "978-5-4461-0960-9",
+  "genre": "programming",
+  "year": 2020,
+  "pages": 300,
+  "total_copies": 2,
+  "available_copies": 2
+}
+
+### 7. Validation Error: available_copies > total_copies & bad ISBN (422 Unprocessable Entity)
+POST http://127.0.0.1:8000/api/v1/books
+Content-Type: application/json
+
+{
+  "title": "Невалидная книга",
+  "author_id": 1,
+  "isbn": "12345",
+  "genre": "programming",
+  "year": 2024,
+  "pages": 100,
+  "total_copies": 2,
+  "available_copies": 5
+}
+
+### 8. Partial Update Book (200 OK)
+PATCH http://127.0.0.1:8000/api/v1/books/7
+Content-Type: application/json
+
+{
+  "available_copies": 2
+}
+
+### 9. Delete Book (204 No Content)
+DELETE http://127.0.0.1:8000/api/v1/books/7
+
+### 10. List Authors (200 OK)
+GET http://127.0.0.1:8000/api/v1/authors?country=США&page=1&size=10&sort=full_name
+
+### 11. List Books by Author (200 OK)
+GET http://127.0.0.1:8000/api/v1/authors/1/books?page=1&size=5
+
+### 12. Create Author (201 Created)
+POST http://127.0.0.1:8000/api/v1/authors
+Content-Type: application/json
+
+{
+  "full_name": "Дональд Кнут",
+  "country": "США",
+  "birth_year": 1938,
+  "bio": "Автор фундаментальной монографии «Искусство программирования»."
+}
+
+### 13. Get Missing Author (404 Not Found)
+GET http://127.0.0.1:8000/api/v1/authors/9999
+
+### 14. Partial Update Author (200 OK)
+PATCH http://127.0.0.1:8000/api/v1/authors/7
+Content-Type: application/json
+
+{
+  "bio": "Почётный профессор Стэнфордского университета."
+}
+
+### 15. Delete Author With Linked Books (409 Conflict)
+DELETE http://127.0.0.1:8000/api/v1/authors/1
+
+### 16. Delete Author Without Books (204 No Content)
+DELETE http://127.0.0.1:8000/api/v1/authors/7
