@@ -1,227 +1,169 @@
-"""In-memory repository for Book records with ISBN uniqueness, filtering, and sorting."""
+"""SQLAlchemy repository for books and genres (DB-side filtering, sorting, selectinload)."""
 
 from datetime import UTC, datetime
 from typing import Any
 
-from app.core.exceptions import ConflictError, DomainValidationError, NotFoundError
-from app.schemas.book import BookCreate, BookGenre, BookUpdate
+from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.book import Book
+from app.models.genre import BookGenreLink, Genre
+
+BOOK_SORT_COLUMNS: dict[str, Any] = {
+    "id": Book.id,
+    "title": Book.title,
+    "year": Book.year,
+    "pages": Book.pages,
+    "available_copies": Book.available_copies,
+    "created_at": Book.created_at,
+}
+
+GENRE_TITLES: dict[str, str] = {
+    "programming": "Программирование",
+    "architecture": "Архитектура ПО",
+    "computer-science": "Computer Science",
+    "methodology": "Методология и процесс",
+    "fiction": "Художественная литература",
+    "science": "Наука и математика",
+}
 
 
-def _normalize_isbn(isbn: str) -> str:
-    """Strip hyphens and spaces to compare ISBN values canonically."""
-    return isbn.replace("-", "").replace(" ", "").upper()
-
-
-def _apply_multi_sort(
-    records: list[dict[str, Any]],
-    sort_specs: list[tuple[str, bool]],
-) -> list[dict[str, Any]]:
-    """Apply stable multi-field sorting where each tuple is (field_name, descending)."""
-    result = list(records)
-    for field_name, descending in reversed(sort_specs):
-        result.sort(
-            key=lambda item: (
-                item[field_name] is None,
-                item[field_name].lower()
-                if isinstance(item[field_name], str)
-                else item[field_name],
-            ),
-            reverse=descending,
-        )
-    return result
+def _normalize_isbn_sql() -> Any:
+    """Canonical SQL expression removing hyphens and spaces from books.isbn."""
+    return func.upper(func.replace(func.replace(Book.isbn, "-", ""), " ", ""))
 
 
 class BookRepository:
-    """In-memory storage for books; designed to be injected via FastAPI Depends."""
+    """Data-access layer for Book and Genre ORM entities."""
 
-    def __init__(self, *, seed: bool = True) -> None:
-        self._storage: dict[int, dict[str, Any]] = {}
-        self._next_id: int = 1
-        if seed:
-            self._seed_initial_data()
+    def __init__(self, session: Session) -> None:
+        self._session = session
 
-    def _seed_initial_data(self) -> None:
-        initial_books = [
-            BookCreate(
-                title="Чистый код: создание, анализ и рефакторинг",
-                author_id=1,
-                isbn="978-5-4461-0960-9",
-                genre="programming",
-                year=2019,
-                pages=464,
-                total_copies=5,
-                available_copies=3,
-                description=(
-                    "Настольное руководство по написанию ясного, "
-                    "расширяемого и тестируемого кода."
-                ),
-            ),
-            BookCreate(
-                title="Рефакторинг: улучшение проекта существующего кода",
-                author_id=2,
-                isbn="978-5-907144-46-0",
-                genre="architecture",
-                year=2020,
-                pages=448,
-                total_copies=4,
-                available_copies=2,
-                description=(
-                    "Каталог проверенных приёмов пошаговой трансформации "
-                    "унаследованного кода без изменения его внешнего поведения."
-                ),
-            ),
-            BookCreate(
-                title="Приёмы объектно-ориентированного проектирования. Паттерны проектирования",
-                author_id=3,
-                isbn="978-5-4461-1595-2",
-                genre="architecture",
-                year=2022,
-                pages=368,
-                total_copies=4,
-                available_copies=4,
-                description="Классический каталог 23 фундаментальных паттернов ООП.",
-            ),
-            BookCreate(
-                title="Прагматичный программист: ваш путь к мастерству",
-                author_id=4,
-                isbn="978-5-907203-77-8",
-                genre="methodology",
-                year=2020,
-                pages=368,
-                total_copies=3,
-                available_copies=1,
-                description="Советы по инженерной культуре, гибкости и автоматизации рутины.",
-            ),
-            BookCreate(
-                title="Предметно-ориентированное проектирование (DDD)",
-                author_id=5,
-                isbn="978-5-8459-1652-5",
-                genre="architecture",
-                year=2018,
-                pages=448,
-                total_copies=2,
-                available_copies=0,
-                description="Методология структуризации сложных программных систем (DDD).",
-            ),
-            BookCreate(
-                title="Структура и интерпретация компьютерных программ (SICP)",
-                author_id=6,
-                isbn="978-5-907114-01-2",
-                genre="computer-science",
-                year=2021,
-                pages=608,
-                total_copies=2,
-                available_copies=2,
-                description="Легендарный вводный курс MIT по Computer Science.",
-            ),
-        ]
-        for book in initial_books:
-            self.create(book)
-
-    def _check_isbn_unique(self, isbn: str, *, exclude_id: int | None = None) -> None:
-        canonical = _normalize_isbn(isbn)
-        for book_id, record in self._storage.items():
-            if exclude_id is not None and book_id == exclude_id:
-                continue
-            if _normalize_isbn(record["isbn"]) == canonical:
-                raise ConflictError(
-                    f"Книга с ISBN «{isbn}» уже зарегистрирована в каталоге",
-                    field="isbn",
-                )
+    def _eager_options(self) -> tuple[Any, ...]:
+        """Eager-load M:N genres and author in constant queries (eliminates N+1)."""
+        return (
+            selectinload(Book.genre_links).selectinload(BookGenreLink.genre),
+            selectinload(Book.author),
+        )
 
     def list(
         self,
         *,
         q: str | None = None,
-        genre: BookGenre | None = None,
+        genre: str | None = None,
         available_only: bool = False,
         author_id: int | None = None,
         sort_specs: list[tuple[str, bool]] | None = None,
         offset: int = 0,
-        limit: int = 20,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """Return filtered, sorted, and paginated books along with total count."""
-        records = list(self._storage.values())
+        limit: int = 10,
+    ) -> tuple[list[Book], int]:
+        """Return filtered, sorted, and paginated books with eager-loaded relations."""
+        stmt = select(Book).options(*self._eager_options())
+        count_stmt = select(func.count(Book.id))
 
         if author_id is not None:
-            records = [r for r in records if r["author_id"] == author_id]
+            stmt = stmt.where(Book.author_id == author_id)
+            count_stmt = count_stmt.where(Book.author_id == author_id)
 
         if genre is not None:
-            records = [r for r in records if r["genre"] == genre]
+            genre_cond = Book.genre_links.any(BookGenreLink.genre.has(Genre.slug == genre))
+            stmt = stmt.where(genre_cond)
+            count_stmt = count_stmt.where(genre_cond)
 
         if available_only:
-            records = [r for r in records if r["available_copies"] > 0]
+            stmt = stmt.where(Book.available_copies > 0)
+            count_stmt = count_stmt.where(Book.available_copies > 0)
 
         if q:
-            needle = q.strip().lower()
-            records = [
-                r
-                for r in records
-                if needle in r["title"].lower()
-                or needle in r["isbn"].lower()
-                or (r["description"] is not None and needle in r["description"].lower())
-            ]
+            pattern = f"%{q.strip()}%"
+            q_cond = or_(
+                Book.title.ilike(pattern),
+                Book.isbn.ilike(pattern),
+                Book.description.ilike(pattern),
+            )
+            stmt = stmt.where(q_cond)
+            count_stmt = count_stmt.where(q_cond)
 
-        effective_sort = sort_specs or [("id", False)]
-        records = _apply_multi_sort(records, effective_sort)
+        order_clauses = []
+        for field_name, descending in sort_specs or [("id", False)]:
+            col = BOOK_SORT_COLUMNS[field_name]
+            order_clauses.append(desc(col) if descending else asc(col))
+        order_clauses.append(asc(Book.id))
 
-        total = len(records)
-        return records[offset : offset + limit], total
+        total = int(self._session.scalar(count_stmt) or 0)
+        items = list(
+            self._session.scalars(
+                stmt.order_by(*order_clauses).offset(offset).limit(limit)
+            ).all()
+        )
+        return items, total
 
-    def get_by_id(self, book_id: int) -> dict[str, Any]:
-        """Fetch a single book record or raise NotFoundError."""
-        record = self._storage.get(book_id)
-        if record is None:
-            raise NotFoundError("Книга", book_id)
-        return record
+    def get_by_id(self, book_id: int) -> Book | None:
+        """Fetch a single book with eager-loaded genres and author."""
+        stmt = select(Book).options(*self._eager_options()).where(Book.id == book_id)
+        return self._session.scalar(stmt)
+
+    def get_by_id_for_update(self, book_id: int) -> Book | None:
+        """Fetch and row-lock a book row (SELECT ... FOR UPDATE) inside a transaction."""
+        stmt = select(Book).where(Book.id == book_id).with_for_update()
+        return self._session.scalar(stmt)
+
+    def find_by_canonical_isbn(
+        self,
+        isbn: str,
+        *,
+        exclude_id: int | None = None,
+    ) -> Book | None:
+        """Find a book with the same canonical ISBN (ignoring hyphens and spaces)."""
+        canonical = isbn.replace("-", "").replace(" ", "").upper()
+        stmt = select(Book).where(_normalize_isbn_sql() == canonical)
+        if exclude_id is not None:
+            stmt = stmt.where(Book.id != exclude_id)
+        return self._session.scalar(stmt)
 
     def has_books_by_author(self, author_id: int) -> bool:
-        """Return True if at least one book references the given author."""
-        return any(r["author_id"] == author_id for r in self._storage.values())
+        """Return True if at least one book references author_id."""
+        stmt = select(Book.id).where(Book.author_id == author_id).limit(1)
+        return self._session.scalar(stmt) is not None
 
-    def create(self, payload: BookCreate) -> dict[str, Any]:
-        """Insert a new book record after checking ISBN uniqueness."""
-        self._check_isbn_unique(payload.isbn)
-        now = datetime.now(UTC)
-        book_id = self._next_id
-        self._next_id += 1
+    def get_or_create_genre(self, slug: str) -> Genre:
+        """Fetch a Genre by slug or insert it if missing."""
+        genre = self._session.scalar(select(Genre).where(Genre.slug == slug))
+        if genre is None:
+            genre = Genre(slug=slug, name=GENRE_TITLES.get(slug, slug))
+            self._session.add(genre)
+            self._session.flush()
+        return genre
 
-        record: dict[str, Any] = {
-            "id": book_id,
-            **payload.model_dump(),
-            "created_at": now,
-            "updated_at": now,
-            # Internal service field intentionally hidden by BookRead response_model
-            "internal_shelf_note": f"audit-shelf-A{book_id:02d}",
-        }
-        self._storage[book_id] = record
-        return record
+    def add(self, book: Book, *, primary_genre: Genre) -> Book:
+        """Insert a new Book and link its primary Genre in book_genres."""
+        self._session.add(book)
+        self._session.flush()
+        link = BookGenreLink(book_id=book.id, genre_id=primary_genre.id, is_primary=True)
+        self._session.add(link)
+        self._session.flush()
+        self._session.expire(book, ["genre_links"])
+        return self.get_by_id(book.id) or book
 
-    def update(self, book_id: int, payload: BookUpdate) -> dict[str, Any]:
-        """Partially update an existing book record."""
-        record = self.get_by_id(book_id)
-        updates = payload.model_dump(exclude_unset=True)
-        if not updates:
-            return record
+    def set_primary_genre(self, book: Book, genre: Genre) -> None:
+        """Replace or mark the book's primary genre in book_genres."""
+        existing_link: BookGenreLink | None = None
+        for link in book.genre_links:
+            if link.genre_id == genre.id:
+                link.is_primary = True
+                existing_link = link
+            else:
+                link.is_primary = False
+        if existing_link is None:
+            self._session.add(BookGenreLink(book_id=book.id, genre_id=genre.id, is_primary=True))
+        self._session.flush()
 
-        if "isbn" in updates and updates["isbn"] is not None:
-            self._check_isbn_unique(updates["isbn"], exclude_id=book_id)
+    def touch_updated_at(self, book: Book) -> None:
+        """Update updated_at timestamp and flush pending changes."""
+        book.updated_at = datetime.now(UTC)
+        self._session.flush()
 
-        new_total = updates.get("total_copies", record["total_copies"])
-        new_available = updates.get("available_copies", record["available_copies"])
-        if new_available > new_total:
-            raise DomainValidationError(
-                "Количество доступных экземпляров (available_copies) "
-                "не может превышать общее количество (total_copies)",
-                field="available_copies",
-            )
-
-        record.update(updates)
-        record["updated_at"] = datetime.now(UTC)
-        return record
-
-    def delete(self, book_id: int) -> None:
-        """Delete a book record or raise NotFoundError."""
-        if book_id not in self._storage:
-            raise NotFoundError("Книга", book_id)
-        del self._storage[book_id]
+    def delete(self, book: Book) -> None:
+        """Stage book deletion and flush."""
+        self._session.delete(book)
+        self._session.flush()
