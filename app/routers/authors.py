@@ -1,4 +1,4 @@
-"""REST API router for the Authors resource (/api/v1/authors)."""
+"""REST API router for the Authors resource (/api/v1/authors) backed by PostgreSQL."""
 
 from typing import Annotated, Any
 
@@ -6,17 +6,17 @@ from fastapi import APIRouter, Depends, Path, Query, Response, status
 
 from app.core.dependencies import (
     PaginationParams,
-    get_author_repository,
-    get_book_repository,
+    get_author_service,
+    get_book_service,
     parse_sort_param,
 )
-from app.core.exceptions import ConflictError
-from app.repositories.author_repository import AuthorRepository
-from app.repositories.book_repository import BookRepository
+from app.models.author import Author
 from app.routers.books import BOOK_SORT_FIELDS
 from app.schemas.author import AuthorCreate, AuthorRead, AuthorUpdate
 from app.schemas.book import BookGenre, BookRead
 from app.schemas.common import ErrorResponse, PaginatedResponse
+from app.services.author_service import AuthorService
+from app.services.book_service import BookService
 
 router = APIRouter(prefix="/authors", tags=["Authors"])
 
@@ -29,8 +29,8 @@ AUTHOR_SORT_FIELDS = frozenset({"id", "full_name", "country", "birth_year", "cre
     status_code=status.HTTP_200_OK,
     summary="Список авторов",
     description=(
-        "Возвращает постраничный список авторов с фильтрацией по поисковой строке (`q`), "
-        "стране (`country`) и многополевой сортировкой (`sort`)."
+        "Возвращает постраничный список авторов из PostgreSQL с фильтрацией по поисковой "
+        "строке (`q`), стране (`country`) и многополевой сортировкой (`sort`)."
     ),
     responses={
         422: {
@@ -41,7 +41,7 @@ AUTHOR_SORT_FIELDS = frozenset({"id", "full_name", "country", "birth_year", "cre
 )
 def list_authors(
     pagination: Annotated[PaginationParams, Depends()],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
+    author_service: Annotated[AuthorService, Depends(get_author_service)],
     q: Annotated[
         str | None,
         Query(
@@ -74,7 +74,7 @@ def list_authors(
 ) -> dict[str, Any]:
     """Return a paginated, filtered, and sorted list of authors."""
     sort_specs = parse_sort_param(sort, AUTHOR_SORT_FIELDS)
-    items, total = author_repo.list(
+    items, total = author_service.list_authors(
         q=q,
         country=country,
         sort_specs=sort_specs,
@@ -102,10 +102,10 @@ def list_authors(
 )
 def get_author(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-) -> dict[str, Any]:
+    author_service: Annotated[AuthorService, Depends(get_author_service)],
+) -> Author:
     """Return details of a single author."""
-    return author_repo.get_by_id(author_id)
+    return author_service.get_author(author_id)
 
 
 @router.get(
@@ -125,8 +125,7 @@ def get_author(
 def list_author_books(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
     pagination: Annotated[PaginationParams, Depends()],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
+    book_service: Annotated[BookService, Depends(get_book_service)],
     q: Annotated[
         str | None,
         Query(min_length=1, max_length=100, description="Поиск по названию, описанию или ISBN"),
@@ -142,9 +141,8 @@ def list_author_books(
     ] = None,
 ) -> dict[str, Any]:
     """Return paginated books written by the specified author."""
-    author_repo.get_by_id(author_id)
     sort_specs = parse_sort_param(sort, BOOK_SORT_FIELDS)
-    items, total = book_repo.list(
+    items, total = book_service.list_books(
         author_id=author_id,
         q=q,
         genre=genre,
@@ -178,10 +176,10 @@ def list_author_books(
 )
 def create_author(
     payload: AuthorCreate,
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-) -> dict[str, Any]:
+    author_service: Annotated[AuthorService, Depends(get_author_service)],
+) -> Author:
     """Create a new author."""
-    return author_repo.create(payload)
+    return author_service.create_author(payload)
 
 
 @router.patch(
@@ -200,10 +198,10 @@ def create_author(
 def update_author(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
     payload: AuthorUpdate,
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-) -> dict[str, Any]:
+    author_service: Annotated[AuthorService, Depends(get_author_service)],
+) -> Author:
     """Partially update an existing author."""
-    return author_repo.update(author_id, payload)
+    return author_service.update_author(author_id, payload)
 
 
 @router.delete(
@@ -227,15 +225,8 @@ def update_author(
 )
 def delete_author(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
+    author_service: Annotated[AuthorService, Depends(get_author_service)],
 ) -> Response:
     """Delete an author if they have no associated books."""
-    author_repo.get_by_id(author_id)
-    if book_repo.has_books_by_author(author_id):
-        raise ConflictError(
-            f"Невозможно удалить автора с id={author_id}, пока в каталоге есть его книги",
-            field="author_id",
-        )
-    author_repo.delete(author_id)
+    author_service.delete_author(author_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

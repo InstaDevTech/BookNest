@@ -1,20 +1,14 @@
-"""REST API router for the Books resource (/api/v1/books)."""
+"""REST API router for the Books resource (/api/v1/books) backed by PostgreSQL."""
 
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
-from app.core.dependencies import (
-    PaginationParams,
-    get_author_repository,
-    get_book_repository,
-    parse_sort_param,
-)
-from app.core.exceptions import NotFoundError
-from app.repositories.author_repository import AuthorRepository
-from app.repositories.book_repository import BookRepository
+from app.core.dependencies import PaginationParams, get_book_service, parse_sort_param
+from app.models.book import Book
 from app.schemas.book import BookCreate, BookGenre, BookRead, BookUpdate
 from app.schemas.common import ErrorResponse, PaginatedResponse
+from app.services.book_service import BookService
 
 router = APIRouter(prefix="/books", tags=["Books"])
 
@@ -27,9 +21,8 @@ BOOK_SORT_FIELDS = frozenset({"id", "title", "year", "pages", "available_copies"
     status_code=status.HTTP_200_OK,
     summary="Список книг каталога",
     description=(
-        "Возвращает постраничный список книг с поддержкой полнотекстового поиска (`q`), "
-        "фильтрации по жанру (`genre`) и наличию свободных экземпляров (`available_only`), "
-        "а также многополевой сортировки (`sort`, например `-year,title`)."
+        "Возвращает постраничный список книг из PostgreSQL с фильтрацией (`q`, `genre`, "
+        "`available_only`), многополевой сортировкой (`sort`, например `-year,title`) и пагинацией."
     ),
     responses={
         422: {
@@ -40,7 +33,7 @@ BOOK_SORT_FIELDS = frozenset({"id", "title", "year", "pages", "available_copies"
 )
 def list_books(
     pagination: Annotated[PaginationParams, Depends()],
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
+    book_service: Annotated[BookService, Depends(get_book_service)],
     q: Annotated[
         str | None,
         Query(
@@ -72,7 +65,7 @@ def list_books(
 ) -> dict[str, Any]:
     """Return a paginated, filtered, and sorted list of books."""
     sort_specs = parse_sort_param(sort, BOOK_SORT_FIELDS)
-    items, total = book_repo.list(
+    items, total = book_service.list_books(
         q=q,
         genre=genre,
         available_only=available_only,
@@ -101,10 +94,10 @@ def list_books(
 )
 def get_book(
     book_id: Annotated[int, Path(ge=1, description="Идентификатор книги", examples=[1])],
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
-) -> dict[str, Any]:
+    book_service: Annotated[BookService, Depends(get_book_service)],
+) -> Book:
     """Return details of a single book."""
-    return book_repo.get_by_id(book_id)
+    return book_service.get_book(book_id)
 
 
 @router.post(
@@ -125,13 +118,10 @@ def get_book(
 )
 def create_book(
     payload: BookCreate,
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-) -> dict[str, Any]:
-    """Create a new book after verifying the referenced author exists."""
-    if not author_repo.exists(payload.author_id):
-        raise NotFoundError("Автор", payload.author_id)
-    return book_repo.create(payload)
+    book_service: Annotated[BookService, Depends(get_book_service)],
+) -> Book:
+    """Create a new book."""
+    return book_service.create_book(payload)
 
 
 @router.patch(
@@ -154,13 +144,10 @@ def create_book(
 def update_book(
     book_id: Annotated[int, Path(ge=1, description="Идентификатор книги", examples=[1])],
     payload: BookUpdate,
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
-    author_repo: Annotated[AuthorRepository, Depends(get_author_repository)],
-) -> dict[str, Any]:
+    book_service: Annotated[BookService, Depends(get_book_service)],
+) -> Book:
     """Partially update an existing book."""
-    if payload.author_id is not None and not author_repo.exists(payload.author_id):
-        raise NotFoundError("Автор", payload.author_id)
-    return book_repo.update(book_id, payload)
+    return book_service.update_book(book_id, payload)
 
 
 @router.delete(
@@ -171,14 +158,15 @@ def update_book(
     description="Удаляет книгу из каталога и возвращает пустой ответ с кодом 204 No Content.",
     responses={
         404: {"model": ErrorResponse, "description": "Книга не найдена"},
+        409: {"model": ErrorResponse, "description": "Нельзя удалить книгу с историей выдач"},
         422: {"model": ErrorResponse, "description": "Некорректный идентификатор"},
         429: {"model": ErrorResponse, "description": "Превышен лимит запросов"},
     },
 )
 def delete_book(
     book_id: Annotated[int, Path(ge=1, description="Идентификатор книги", examples=[1])],
-    book_repo: Annotated[BookRepository, Depends(get_book_repository)],
+    book_service: Annotated[BookService, Depends(get_book_service)],
 ) -> Response:
     """Delete a book and return an empty 204 response."""
-    book_repo.delete(book_id)
+    book_service.delete_book(book_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

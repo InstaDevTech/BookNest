@@ -36,15 +36,21 @@ requirements.txt             # Зафиксированные версии за�
 
 ## Запуск проекта
 
-```bash
+```powershell
+# 1. Создать .env из шаблона и запустить PostgreSQL 16 в Docker
+Copy-Item .env.example .env
+docker compose up -d
+
+# 2. Создать виртуальное окружение и установить зависимости
 python -m venv .venv
-
-# Windows (PowerShell):
 .\.venv\Scripts\Activate.ps1
-# Linux / macOS:
-# source .venv/bin/activate
-
 pip install -r requirements.txt
+
+# 3. Применить миграции Alembic и наполнить БД тестовыми данными
+alembic upgrade head
+Get-Content db\seed.sql -Raw -Encoding UTF8 | docker exec -i booknest_postgres psql -v ON_ERROR_STOP=1 -U booknest -d booknest
+
+# 4. Запустить FastAPI
 uvicorn app.main:app --reload
 ```
 
