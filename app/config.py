@@ -1,5 +1,6 @@
 """Application configuration for BookNest REST API."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     debug: bool = False
     log_level: str = "INFO"
+
+    # Database connection string is supplied exclusively via environment / .env
+    database_url: str = Field(..., description="PostgreSQL SQLAlchemy connection URL")
+    sql_echo: bool = False
 
     # Simple in-memory rate limiting for mutating requests (POST, PATCH, DELETE)
     rate_limit_enabled: bool = True
