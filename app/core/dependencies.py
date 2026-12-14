@@ -1,10 +1,18 @@
-"""Reusable FastAPI dependencies: pagination, multi-field sorting, and repositories."""
+"""Reusable FastAPI dependencies: per-request DB session, pagination, sort, and services."""
 
-from fastapi import Query, Request
+from collections.abc import Generator
+from typing import Annotated
+
+from fastapi import Depends, Query, Request
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.exceptions import DomainValidationError
 from app.repositories.author_repository import AuthorRepository
 from app.repositories.book_repository import BookRepository
+from app.repositories.loan_repository import LoanRepository
+from app.services.author_service import AuthorService
+from app.services.book_service import BookService
+from app.services.loan_service import LoanService
 
 
 class PaginationParams:
@@ -44,11 +52,7 @@ def parse_sort_param(
     sort: str | None,
     allowed_fields: frozenset[str],
 ) -> list[tuple[str, bool]]:
-    """Parse and validate a comma-separated multi-field sort parameter.
-
-    Example: ``-year,title`` -> ``[("year", True), ("title", False)]``.
-    Raises DomainValidationError (HTTP 422) if any field is not in ``allowed_fields``.
-    """
+    """Parse and validate a comma-separated multi-field sort parameter."""
     if sort is None or not sort.strip():
         return [("id", False)]
 
@@ -71,13 +75,39 @@ def parse_sort_param(
     return specs or [("id", False)]
 
 
-def get_author_repository(request: Request) -> AuthorRepository:
-    """Provide the AuthorRepository stored on app.state (overridable in tests)."""
-    repo: AuthorRepository = request.app.state.author_repo
-    return repo
+def get_db(request: Request) -> Generator[Session, None, None]:
+    """Provide one SQLAlchemy Session per HTTP request (closed automatically)."""
+    session_factory: sessionmaker[Session] = request.app.state.session_factory
+    session = session_factory()
+    try:
+        yield session
+    finally:
+        session.close()
 
 
-def get_book_repository(request: Request) -> BookRepository:
-    """Provide the BookRepository stored on app.state (overridable in tests)."""
-    repo: BookRepository = request.app.state.book_repo
-    return repo
+def get_author_service(db: Annotated[Session, Depends(get_db)]) -> AuthorService:
+    """Construct AuthorService with per-request repositories."""
+    return AuthorService(
+        session=db,
+        author_repo=AuthorRepository(db),
+        book_repo=BookRepository(db),
+    )
+
+
+def get_book_service(db: Annotated[Session, Depends(get_db)]) -> BookService:
+    """Construct BookService with per-request repositories."""
+    return BookService(
+        session=db,
+        book_repo=BookRepository(db),
+        author_repo=AuthorRepository(db),
+        loan_repo=LoanRepository(db),
+    )
+
+
+def get_loan_service(db: Annotated[Session, Depends(get_db)]) -> LoanService:
+    """Construct LoanService with per-request repositories."""
+    return LoanService(
+        session=db,
+        loan_repo=LoanRepository(db),
+        book_repo=BookRepository(db),
+    )
