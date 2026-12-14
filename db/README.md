@@ -212,3 +212,45 @@ Limit  (cost=0.28..17.28 rows=20 width=16) (actual time=0.029..0.042 rows=20 loo
         Index Cond: (due_date < CURRENT_DATE)
 Execution Time: 0.055 ms
 ```
+
+## 6. Часть B: SQLAlchemy, Alembic и устранение N+1
+
+### Воспроизведение схемы с нуля через Alembic
+
+```powershell
+# Полная очистка и пересоздание схемы из миграций (без Base.metadata.create_all)
+"DROP SCHEMA public CASCADE; CREATE SCHEMA public;" | docker exec -i booknest_postgres psql -v ON_ERROR_STOP=1 -U booknest -d booknest
+.\.venv\Scripts\alembic.exe upgrade head
+
+# Проверка обратимости второй миграции (v_overdue_loans VIEW)
+.\.venv\Scripts\alembic.exe downgrade -1
+.\.venv\Scripts\alembic.exe upgrade head
+
+# Наполнение тестовыми данными
+Get-Content db\seed.sql -Raw -Encoding UTF8 | docker exec -i booknest_postgres psql -v ON_ERROR_STOP=1 -U booknest -d booknest
+```
+
+### Логи SQL до и после устранения N+1 (`GET /api/v1/books?size=30`)
+
+**До (`lazy` загрузка, 30 книг → 41 SQL-запрос):**
+```sql
+-- 1. Основной запрос книг
+SELECT books.id, books.title, books.author_id, ... FROM books ORDER BY books.id;
+-- 2..41. Отдельные запросы на каждую книгу/автора/жанр (N+1)
+SELECT book_genres.book_id, book_genres.genre_id, ... FROM book_genres WHERE %(param_1)s = book_genres.book_id;
+SELECT genres.id, genres.slug, genres.name, ... FROM genres WHERE genres.id = %(pk_1)s;
+SELECT authors.id, authors.full_name, ... FROM authors WHERE authors.id = %(pk_1)s;
+-- ... ещё 36 запросов
+```
+
+**После (`selectinload(Book.genre_links).selectinload(BookGenreLink.genre)` + `selectinload(Book.author)`, 30 книг → 4 SQL-запроса, `O(1)`):**
+```sql
+-- 1. Основной запрос книг (с пагинацией и сортировкой в БД)
+SELECT books.id, books.title, books.author_id, ... FROM books ORDER BY books.id;
+-- 2. Батч-загрузка авторов через IN (...)
+SELECT authors.id, authors.full_name, ... FROM authors WHERE authors.id IN (...);
+-- 3. Батч-загрузка связок book_genres через IN (...)
+SELECT book_genres.book_id, book_genres.genre_id, ... FROM book_genres WHERE book_genres.book_id IN (...);
+-- 4. Батч-загрузка жанров через IN (...)
+SELECT genres.id, genres.slug, genres.name, ... FROM genres WHERE genres.id IN (...);
+```
