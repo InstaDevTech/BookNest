@@ -1,18 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ApiError } from '../api/client.js';
 import { useAuth } from '../shared/context/AuthContext.js';
 import { Button } from '../shared/ui/Button.js';
+import { FormField } from '../shared/ui/FormField.js';
 
 interface LocationState {
     from?: { pathname: string; search: string };
 }
 
-/** Заглушка входа: реальная авторизация будет добавлена в ЛР 9 */
 export function LoginPage() {
     const { isAuthenticated, login } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    const [name, setName] = useState('');
+
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const from = (location.state as LocationState | null)?.from;
     const target = from ? `${from.pathname}${from.search}` : '/books';
@@ -21,26 +26,74 @@ export function LoginPage() {
         return <Navigate to={target} replace />;
     }
 
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        login(name.trim() || 'Читатель');
-        navigate(target, { replace: true });
+        setError(null);
+        setIsSubmitting(true);
+        try {
+            await login(email.trim(), password);
+            navigate(target, { replace: true });
+        } catch (err: unknown) {
+            if (err instanceof ApiError) {
+                setError(err.message);
+            } else {
+                setError('Не удалось выполнить вход. Попробуйте ещё раз.');
+            }
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
         <>
-            <h1>Вход</h1>
-            <p>Это заглушка: введите любое имя, чтобы получить доступ к списку желаемого.</p>
-            <form onSubmit={handleSubmit} className="content-card">
-                <label htmlFor="login-name">Имя</label>{' '}
-                <input
-                    id="login-name"
-                    type="text"
-                    value={name}
-                    placeholder="Читатель"
-                    onChange={(event) => setName(event.target.value)}
-                />{' '}
-                <Button type="submit" variant="primary">Войти</Button>
+            <h1>Вход в BookNest</h1>
+            <form
+                noValidate
+                className="book-form content-card"
+                aria-busy={isSubmitting}
+                onSubmit={(event) => void handleSubmit(event)}
+            >
+                {error && (
+                    <div className="form-error" role="alert">
+                        {error}
+                    </div>
+                )}
+
+                <FormField id="login-email" label="E-mail">
+                    {(control) => (
+                        <input
+                            type="email"
+                            autoComplete="username"
+                            className="form-control"
+                            value={email}
+                            placeholder="ivan.petrov@edu.ektu.kz"
+                            onChange={(event) => setEmail(event.target.value)}
+                            {...control}
+                        />
+                    )}
+                </FormField>
+
+                <FormField id="login-password" label="Пароль">
+                    {(control) => (
+                        <input
+                            type="password"
+                            autoComplete="current-password"
+                            className="form-control"
+                            value={password}
+                            onChange={(event) => setPassword(event.target.value)}
+                            {...control}
+                        />
+                    )}
+                </FormField>
+
+                <div className="book-details-actions">
+                    <Button type="submit" variant="primary" disabled={isSubmitting}>
+                        {isSubmitting ? 'Входим...' : 'Войти'}
+                    </Button>
+                    <Link className="btn btn-secondary" to="/register">
+                        Регистрация
+                    </Link>
+                </div>
             </form>
         </>
     );
