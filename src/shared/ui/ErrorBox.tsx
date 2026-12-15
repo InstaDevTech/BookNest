@@ -8,47 +8,60 @@ export interface ErrorBoxProps {
     onSecondaryAction?: () => void;
 }
 
-function resolveErrorMessage(error: ApiError | Error | null): { title: string; text: string } {
+function resolveErrorMessage(error: ApiError | Error | null): {
+    title: string;
+    text: string;
+    requestId: string | null;
+} {
     if (!error) {
         return {
             title: 'Неизвестная ошибка',
             text: 'Произошла непредвиденная ошибка при обращении к серверу.',
+            requestId: null,
         };
     }
 
     const status = error instanceof ApiError ? error.status : 0;
+    const requestId = error instanceof ApiError ? error.requestId : null;
 
     if (status === 0) {
         return {
-            title: 'Отсутствует подключение к сети',
-            text: 'Не удалось связаться с сервером Open Library. Проверьте подключение к интернету (режим Offline) и нажмите «Повторить».',
+            title: 'Сервер недоступен',
+            text:
+                error.message ||
+                'Не удалось связаться с сервером BookNest. Проверьте подключение и нажмите «Повторить».',
+            requestId,
         };
     }
 
     if (status === 404) {
         return {
-            title: 'Данные не найдены (Ошибка 404)',
-            text: 'Запрашиваемая книга или страница API не существует. Проверьте идентификатор или вернитесь в каталог.',
+            title: 'Запись не найдена (404)',
+            text: error.message || 'Запрашиваемая запись не существует.',
+            requestId,
         };
     }
 
-    if (status >= 400 && status < 500) {
+    if (status === 403) {
         return {
-            title: `Ошибка запроса (Код ${status})`,
-            text: 'Сервер отклонил запрос из-за некорректных параметров или ограничений доступа (4xx).',
+            title: 'Доступ запрещён (403)',
+            text: error.message || 'У вашей учётной записи недостаточно прав.',
+            requestId,
         };
     }
 
     if (status >= 500) {
         return {
-            title: `Ошибка сервера Open Library (Код ${status})`,
-            text: 'На стороне внешнего сервера произошел сбой (5xx). Мы уже выполнили автоматический повтор — попробуйте ещё раз чуть позже.',
+            title: `Ошибка сервера (${status})`,
+            text: error.message || 'На сервере произошёл сбой. Попробуйте повторить позже.',
+            requestId,
         };
     }
 
     return {
-        title: 'Ошибка загрузки данных',
+        title: `Ошибка запроса (${status})`,
         text: error.message || 'Попробуйте повторить запрос.',
+        requestId,
     };
 }
 
@@ -58,12 +71,17 @@ export function ErrorBox({
     secondaryActionLabel,
     onSecondaryAction,
 }: ErrorBoxProps) {
-    const { title, text } = resolveErrorMessage(error);
+    const { title, text, requestId } = resolveErrorMessage(error);
 
     return (
         <div className="state-box error-state" role="alert">
             <p className="state-title">{title}</p>
             <p className="state-text">{text}</p>
+            {requestId && (
+                <p className="form-hint">
+                    Идентификатор запроса: <code>{requestId}</code>
+                </p>
+            )}
             <div className="book-details-actions">
                 <Button variant="primary" onClick={onRetry}>
                     Повторить

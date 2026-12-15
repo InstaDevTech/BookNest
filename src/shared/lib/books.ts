@@ -43,8 +43,11 @@ export function sortBooks(items: readonly Book[], sortBy: SortOption = 'title'):
                 return yearB - yearA;
             });
 
-        case 'rating':
-            return copy.sort((a, b) => b.rating - a.rating);
+        case 'pages':
+            return copy.sort((a, b) => b.pages - a.pages);
+
+        case 'available_copies':
+            return copy.sort((a, b) => b.availableCopies - a.availableCopies);
 
         default:
             return copy;

@@ -1,4 +1,4 @@
-import { apiRequest, BACKEND_API_URL } from './client.js';
+import { apiRequest } from './client.js';
 
 export type UserRole = 'member' | 'librarian';
 
@@ -27,7 +27,6 @@ export function registerUser(payload: RegisterPayload): Promise<AuthUser> {
     return apiRequest<AuthUser>('/api/v1/auth/register', {
         method: 'POST',
         body: payload,
-        baseUrl: BACKEND_API_URL,
         skipAuth: true,
     });
 }
@@ -39,7 +38,6 @@ export function loginWithPassword(email: string, password: string): Promise<Toke
     return apiRequest<TokenPair>('/api/v1/auth/token', {
         method: 'POST',
         formBody: form,
-        baseUrl: BACKEND_API_URL,
         skipAuth: true,
     });
 }
@@ -48,7 +46,6 @@ export function refreshAuthTokens(refreshToken: string): Promise<TokenPair> {
     return apiRequest<TokenPair>('/api/v1/auth/refresh', {
         method: 'POST',
         body: { refresh_token: refreshToken },
-        baseUrl: BACKEND_API_URL,
         skipAuth: true,
     });
 }
@@ -56,8 +53,6 @@ export function refreshAuthTokens(refreshToken: string): Promise<TokenPair> {
 export function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser> {
     return apiRequest<AuthUser>('/api/v1/auth/me', {
         method: 'GET',
-        baseUrl: BACKEND_API_URL,
-        useCache: false,
         signal,
     });
 }

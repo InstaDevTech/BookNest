@@ -84,7 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             onUnauthorized: () => {
                 logout();
                 if (window.location.pathname !== '/login') {
-                    window.location.assign('/login');
+                    const intended = `${window.location.pathname}${window.location.search}`;
+                    window.location.assign(`/login?next=${encodeURIComponent(intended)}`);
                 }
             },
         });
