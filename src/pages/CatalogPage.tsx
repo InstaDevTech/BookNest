@@ -4,19 +4,11 @@ import { CatalogContent } from '../features/catalog/CatalogContent.js';
 import { FiltersPanel } from '../features/catalog/FiltersPanel.js';
 import { MIN_QUERY_LENGTH, useCatalogState } from '../features/catalog/useCatalog.js';
 import { useWishlist } from '../features/wishlist/useWishlist.js';
-import { getVisibleBooks } from '../shared/lib/books.js';
 
 export function CatalogPage() {
     const catalog = useCatalogState();
     const wishlist = useWishlist();
     const [viewMode, setViewMode] = useState<CatalogViewMode>('grid');
-
-    // Производные данные вычисляются при рендере
-    const visibleBooks = getVisibleBooks(
-        catalog.books,
-        { query: '', genre: '', onlyAvailable: catalog.filters.onlyAvailable },
-        catalog.sortBy
-    );
 
     return (
         <>
@@ -38,7 +30,7 @@ export function CatalogPage() {
                 <CatalogContent
                     uiState={catalog.uiState}
                     error={catalog.error}
-                    visibleBooks={visibleBooks}
+                    visibleBooks={catalog.books}
                     totalFound={catalog.totalFound}
                     page={catalog.page}
                     totalPages={catalog.totalPages}

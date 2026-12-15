@@ -230,6 +230,11 @@ class BookRead(BookBase):
     """Public representation of a book returned by the API (hides internal storage fields)."""
 
     id: int = Field(..., ge=1, description="Уникальный идентификатор книги", examples=[1])
+    author_name: str = Field(
+        ...,
+        description="Полное имя автора книги",
+        examples=["Роберт К. Мартин"],
+    )
     created_at: datetime = Field(..., description="Дата и время создания записи (UTC)")
     updated_at: datetime = Field(..., description="Дата и время последнего обновления (UTC)")
 

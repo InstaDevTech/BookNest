@@ -9,7 +9,7 @@ import { useBooks } from './useBooks.js';
 export const DEBOUNCE_DELAY_MS = 350;
 export const MIN_QUERY_LENGTH = 2;
 
-const SORT_OPTIONS: readonly SortOption[] = ['title', 'year', 'rating'];
+const SORT_OPTIONS: readonly SortOption[] = ['title', 'year', 'pages', 'available_copies'];
 
 function parseGenre(raw: string | null): GenreFilter {
     return raw !== null && Object.hasOwn(GENRES, raw) ? (raw as GenreFilter) : '';
@@ -90,6 +90,7 @@ export function useCatalogState() {
     const { data, error, status, reload } = useBooks({
         query,
         genre,
+        onlyAvailable,
         sort: sortBy,
         page,
         append: appendMode,

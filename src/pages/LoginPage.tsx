@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client.js';
 import { useAuth } from '../shared/context/AuthContext.js';
 import { Button } from '../shared/ui/Button.js';
@@ -13,6 +13,7 @@ export function LoginPage() {
     const { isAuthenticated, login } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
+    const [searchParams] = useSearchParams();
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -20,7 +21,9 @@ export function LoginPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const from = (location.state as LocationState | null)?.from;
-    const target = from ? `${from.pathname}${from.search}` : '/books';
+    const nextParam = searchParams.get('next');
+    const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+    const target = from ? `${from.pathname}${from.search}` : (safeNext ?? '/books');
 
     if (isAuthenticated) {
         return <Navigate to={target} replace />;

@@ -78,6 +78,11 @@ class Book(Base):
     )
 
     @property
+    def author_name(self) -> str:
+        """Author full name derived from eager-loaded Author relationship."""
+        return self.author.full_name if self.author is not None else "Неизвестный автор"
+
+    @property
     def genre(self) -> str:
         """Primary genre slug derived from the M:N book_genres link (for API contract)."""
         for link in self.genre_links:

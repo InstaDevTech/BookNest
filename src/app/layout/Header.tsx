@@ -39,6 +39,11 @@ export function Header() {
                             Мой список <Badge variant="accent">{wishlist.items.length}</Badge>
                         </NavLink>
                     </li>
+                    {user && (
+                        <li>
+                            <NavLink to="/loans">Выдачи</NavLink>
+                        </li>
+                    )}
                     {user ? (
                         <li>
                             <Link to="/login" onClick={logout}>

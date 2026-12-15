@@ -1,7 +1,8 @@
-"""HTTP middleware for request logging (with timing) and in-memory rate limiting."""
+"""HTTP middleware for X-Request-ID logging (with timing) and in-memory rate limiting."""
 
 import logging
 import time
+import uuid
 from collections import defaultdict, deque
 
 from fastapi import status
@@ -12,6 +13,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp
 
 from app.config import settings
+from app.core.request_context import get_request_id, request_id_var
 from app.schemas.common import ErrorResponse
 
 logger = logging.getLogger("booknest.http")
@@ -20,19 +22,28 @@ MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
-    """Logs every HTTP request along with response status code and processing duration."""
+    """Assigns X-Request-ID, logs every HTTP request with timing, and returns X-Request-ID."""
 
     async def dispatch(
         self,
         request: Request,
         call_next: RequestResponseEndpoint,
     ) -> Response:
+        req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        token = request_id_var.set(req_id)
+        request.state.request_id = req_id
         start = time.perf_counter()
-        response = await call_next(request)
-        duration_ms = (time.perf_counter() - start) * 1000.0
+        try:
+            response = await call_next(request)
+        finally:
+            duration_ms = (time.perf_counter() - start) * 1000.0
+            request_id_var.reset(token)
+
+        response.headers["X-Request-ID"] = req_id
         response.headers["X-Process-Time-Ms"] = f"{duration_ms:.2f}"
         logger.info(
-            "%s %s -> %d (%.2f ms)",
+            "[request_id=%s] %s %s -> %d (%.2f ms)",
+            req_id,
             request.method,
             request.url.path,
             response.status_code,
@@ -60,7 +71,6 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
 
-        # Stricter brute-force protection on OAuth2 login endpoint (default: 5 / 300s)
         auth_token_path = f"{settings.api_v1_prefix}/auth/token"
         if request.method == "POST" and request.url.path == auth_token_path:
             auth_window = settings.auth_rate_limit_window_seconds
@@ -69,12 +79,13 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
                 auth_timestamps.popleft()
             if len(auth_timestamps) >= settings.auth_rate_limit_max_requests:
                 payload = ErrorResponse(
-                    error="RATE_LIMIT_EXCEEDED",
+                    code="RATE_LIMIT_EXCEEDED",
                     message=(
                         "Слишком много попыток входа "
                         f"({settings.auth_rate_limit_max_requests} за {auth_window} сек). "
                         "Повторите позже."
                     ),
+                    request_id=get_request_id(),
                 )
                 return JSONResponse(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -91,11 +102,12 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
 
         if len(timestamps) >= settings.rate_limit_max_requests:
             payload = ErrorResponse(
-                error="RATE_LIMIT_EXCEEDED",
+                code="RATE_LIMIT_EXCEEDED",
                 message=(
                     f"Превышен лимит изменяющих запросов "
                     f"({settings.rate_limit_max_requests} за {window} сек)."
                 ),
+                request_id=get_request_id(),
             )
             return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,

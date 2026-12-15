@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react';
-import type { CatalogFilters, GenreFilter, SortOption } from '../../api/types.js';
+import { GENRES } from '../../api/genres.js';
+import type { CatalogFilters, GenreFilter, GenreKey, SortOption } from '../../api/types.js';
 import { Button } from '../../shared/ui/Button.js';
 
 export interface FiltersPanelProps {
@@ -74,12 +75,12 @@ export function FiltersPanel({
                                 onGenreChange(event.target.value as GenreFilter)
                             }
                         >
-                            <option value="">Все Жанры</option>
-                            <option value="classic">Классика</option>
-                            <option value="sci-fi">Научная Фантастика</option>
-                            <option value="romance">Роман</option>
-                            <option value="satire">Сатира</option>
-                            <option value="detective">Детектив</option>
+                            <option value="">Все жанры</option>
+                            {(Object.keys(GENRES) as GenreKey[]).map((key) => (
+                                <option key={key} value={key}>
+                                    {GENRES[key]}
+                                </option>
+                            ))}
                         </select>
                     </p>
 
@@ -96,7 +97,8 @@ export function FiltersPanel({
                         >
                             <option value="title">По названию (А–Я)</option>
                             <option value="year">Новинки (новые сначала)</option>
-                            <option value="rating">По рейтингу</option>
+                            <option value="pages">По объёму (страниц)</option>
+                            <option value="available_copies">По доступным экземплярам</option>
                         </select>
                     </p>
 

@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
-import { Spinner } from '../../shared/ui/Spinner.js';
 import { useTheme } from '../../shared/context/ThemeContext.js';
+import { ErrorBoundary } from '../../shared/ui/ErrorBoundary.js';
+import { Spinner } from '../../shared/ui/Spinner.js';
 import { Header } from './Header.js';
 
 export function Layout() {
@@ -12,9 +13,11 @@ export function Layout() {
             <Header />
 
             <main className="page-main">
-                <Suspense fallback={<Spinner title="Загружаем страницу..." subtitle="" />}>
-                    <Outlet />
-                </Suspense>
+                <ErrorBoundary>
+                    <Suspense fallback={<Spinner title="Загружаем страницу..." subtitle="" />}>
+                        <Outlet />
+                    </Suspense>
+                </ErrorBoundary>
             </main>
 
             <footer className="page-footer">

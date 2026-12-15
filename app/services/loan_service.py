@@ -85,12 +85,12 @@ class LoanService:
             )
             book.available_copies -= 1
             self._book_repo.touch_updated_at(book)
-            self._loan_repo.add(loan)
+            created = self._loan_repo.add(loan)
             self._session.commit()
         except Exception:
             self._session.rollback()
             raise
-        return loan
+        return created
 
     def return_loan(self, loan_id: int) -> Loan:
         """Mark an active/overdue loan as returned and restore available_copies atomically."""

@@ -71,12 +71,22 @@ class LoanRepository:
         return [dict(row) for row in rows], total
 
     def get_by_id(self, loan_id: int) -> Loan | None:
-        """Fetch a loan by primary key."""
-        return self._session.get(Loan, loan_id)
+        """Fetch a loan by primary key with eager-loaded book and user."""
+        stmt = (
+            select(Loan)
+            .options(selectinload(Loan.book), selectinload(Loan.user))
+            .where(Loan.id == loan_id)
+        )
+        return self._session.scalar(stmt)
 
     def get_by_id_for_update(self, loan_id: int) -> Loan | None:
         """Fetch and row-lock a loan row inside a transaction."""
-        stmt = select(Loan).where(Loan.id == loan_id).with_for_update()
+        stmt = (
+            select(Loan)
+            .options(selectinload(Loan.book), selectinload(Loan.user))
+            .where(Loan.id == loan_id)
+            .with_for_update()
+        )
         return self._session.scalar(stmt)
 
     def get_user_by_id(self, user_id: int) -> User | None:
@@ -90,7 +100,7 @@ class LoanRepository:
         return self._session.scalar(stmt) is not None
 
     def add(self, loan: Loan) -> Loan:
-        """Stage a new Loan entity and flush to populate its generated ID."""
+        """Stage a new Loan entity, flush, and return it with eager-loaded book."""
         self._session.add(loan)
         self._session.flush()
-        return loan
+        return self.get_by_id(loan.id) or loan

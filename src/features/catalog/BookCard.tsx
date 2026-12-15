@@ -17,8 +17,7 @@ export function BookCard({
     isInWishlist,
     onToggleWishlist,
 }: BookCardProps) {
-    const genreLabel = GENRES[book.genre] ?? 'Классика';
-    const birthNote = book.authorBirthDate ? ` (${book.authorBirthDate})` : '';
+    const genreLabel = GENRES[book.genre] ?? book.genre;
 
     const handleImageError = (event: SyntheticEvent<HTMLImageElement>) => {
         const target = event.currentTarget;
@@ -44,13 +43,11 @@ export function BookCard({
                 <Link to={`/books/${encodeURIComponent(book.id)}`}>{book.title}</Link>
             </h3>
 
-            <p className="book-card-author">
-                Автор: {book.author}
-                {birthNote}
-            </p>
+            <p className="book-card-author">Автор: {book.author}</p>
             <p>Жанр: {genreLabel}</p>
             <p>
-                Год: {book.year} · Рейтинг: ★ {book.rating.toFixed(1)}
+                Год: {book.year} · Стр.: {book.pages} · Доступно: {book.availableCopies}/
+                {book.totalCopies}
             </p>
 
             <Badge variant={book.available ? 'success' : 'danger'}>

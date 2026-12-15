@@ -1,87 +1,84 @@
-# BookNest — Лабораторная работа 7: Backend на FastAPI (REST API и CRUD)
+# BookNest — Full-Stack приложение книжного клуба
 
-Серверная часть университетского книжного клуба **BookNest** на FastAPI для двух ресурсов — **книги** (`/api/v1/books`) и **авторы** (`/api/v1/authors`) — с полным CRUD, фильтрацией, многополевой сортировкой, пагинацией и автогенерируемой документацией OpenAPI / Swagger UI.
+Полноценное клиент-серверное приложение **BookNest** (React + TypeScript + FastAPI + PostgreSQL + SQLAlchemy + Alembic + JWT).
 
-## Структура проекта
+## 1. Стек технологий
 
-```text
-app/
-├── main.py                  # Точка входа FastAPI (<= 60 строк)
-├── config.py                # Конфигурация приложения (pydantic-settings)
-├── core/
-│   ├── dependencies.py      # Пагинация (PaginationParams), сортировка, провайдеры репозиториев
-│   ├── exceptions.py        # Доменные исключения и единый обработчик ошибок (ErrorResponse)
-│   └── middleware.py        # Логирование с X-Process-Time-Ms + rate limiting (in-memory)
-├── schemas/
-│   ├── common.py            # PaginatedResponse, ErrorResponse, HealthResponse
-│   ├── book.py              # BookCreate, BookUpdate, BookRead + валидаторы ISBN и copies
-│   └── author.py            # AuthorCreate, AuthorUpdate, AuthorRead + валидаторы имени и лет жизни
-├── repositories/
-│   ├── book_repository.py   # Хранилище книг в памяти с автогенерацией ID и seed-данными
-│   └── author_repository.py # Хранилище авторов в памяти с автогенерацией ID и seed-данными
-└── routers/
-    ├── health.py            # GET /health
-    ├── books.py             # CRUD для /api/v1/books
-    └── authors.py           # CRUD для /api/v1/authors + GET /api/v1/authors/{id}/books
-docs/
-├── api-design.md            # Спецификация эндпоинтов и контрактов
-└── lab7/
-    └── requests.http        # Коллекция HTTP-запросов (200, 201, 204, 404, 409, 422)
-tests/
-└── test_api.py              # Автотесты pytest (FastAPI TestClient)
-openapi.json                 # Экспортированная OpenAPI 3.1 спецификация
-pyproject.toml               # Конфигурация ruff и pytest
-requirements.txt             # Зафиксированные версии зависимостей
-```
+- **Frontend:** React 19, TypeScript (strict), Vite 8 (dev-proxy `/api` → backend), React Router 7, React Hook Form + Zod, Vitest + React Testing Library.
+- **Backend:** Python 3.12, FastAPI, Pydantic v2 (`pydantic-settings`), SQLAlchemy 2.0, Alembic, `psycopg` v3, `passlib[bcrypt]`, PyJWT (`HS256`), `pytest`, `ruff`.
+- **База данных:** PostgreSQL 16 (`docker-compose.yml`), отдельная тестовая БД `booknest_test` с изоляцией каждого теста транзакцией (`SAVEPOINT` + `ROLLBACK`).
 
-## Запуск проекта
+## 2. Схема БД
+
+Реляционная схема в 3NF (7 таблиц + 1 SQL-представление, подробная ER-диаграмма и планы `EXPLAIN ANALYZE` — в [`db/README.md`](db/README.md)):
+
+- `authors` (1:N → `books`)
+- `genres` ↔ `book_genres` (M:N с составным ключом `(book_id, genre_id)`) ↔ `books`
+- `users` (1:1 → `profiles` через `UNIQUE FK user_id`, роли `member` / `librarian`, `password_hash` в `bcrypt`)
+- `loans` (1:N от `books` и `users`; транзакционная выдача через `SELECT ... FOR UPDATE` с кодом `409 Conflict` при отсутствии экземпляров)
+- `v_overdue_loans` — SQL-представление (VIEW) для отчёта по просроченным выдачам (`GET /api/v1/loans/overdue`).
+
+Схема поднимается исключительно миграциями Alembic (`alembic/versions/0001`–`0003`); `Base.metadata.create_all()` не используется.
+
+## 3. Переменные окружения
+
+Скопируйте `.env.example` в `.env` (файл `.env` в `.gitignore` и не хранится в репозитории):
+
+| Переменная | Назначение | Пример |
+|---|---|---|
+| `POSTGRES_DB` / `POSTGRES_TEST_DB` | Рабочая и тестовая базы PostgreSQL | `booknest` / `booknest_test` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_PORT` | Учётные данные контейнера PostgreSQL | `booknest` / `booknest_dev` / `5432` |
+| `BOOKNEST_DATABASE_URL` | Строка подключения рабочей БД (SQLAlchemy / Alembic) | `postgresql+psycopg://booknest:booknest_dev@localhost:5432/booknest` |
+| `BOOKNEST_TEST_DATABASE_URL` | Отдельная тестовая БД для `pytest` | `postgresql+psycopg://booknest:booknest_dev@localhost:5432/booknest_test` |
+| `BOOKNEST_SQL_ECHO` | Логирование SQL-запросов SQLAlchemy | `false` |
+| `SECRET_KEY` | Секретный ключ подписи JWT (минимум 32 символа, без значения по умолчанию) | `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `BOOKNEST_ACCESS_TOKEN_EXPIRE_MINUTES` | Срок жизни access-токена (мин.) | `20` |
+| `BOOKNEST_REFRESH_TOKEN_EXPIRE_DAYS` | Срок жизни refresh-токена (дн.) | `7` |
+| `BOOKNEST_CORS_ORIGINS` | Явный список разрешённых источников CORS | `["http://localhost:5173","http://127.0.0.1:5173"]` |
+| `VITE_API_PROXY_TARGET` | Адрес backend для Vite dev-proxy | `http://127.0.0.1:8000` |
+| `VITE_API_BASE_URL` | Базовый URL клиента (пустая строка = относительный путь через proxy) | *(пусто)* |
+
+## 4. Запуск проекта
 
 ```powershell
-# 1. Создать .env из шаблона и запустить PostgreSQL 16 в Docker
+# 1. Настроить окружение и запустить PostgreSQL 16
 Copy-Item .env.example .env
 docker compose up -d
 
-# 2. Создать виртуальное окружение и установить зависимости
+# 2. Установить зависимости Python и применить миграции + тестовые данные
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# 3. Применить миграции Alembic и наполнить БД тестовыми данными
 alembic upgrade head
 Get-Content db\seed.sql -Raw -Encoding UTF8 | docker exec -i booknest_postgres psql -v ON_ERROR_STOP=1 -U booknest -d booknest
 
-# 4. Запустить FastAPI
+# 3. Запустить FastAPI backend (терминал 1)
 uvicorn app.main:app --reload
+
+# 4. Установить зависимости клиента и запустить Vite dev-сервер (терминал 2)
+npm install
+npm run dev
 ```
 
-После запуска доступны:
+После запуска:
+- **Клиент (React):** `http://localhost:5173`
 - **Swagger UI:** `http://127.0.0.1:8000/docs`
-- **ReDoc:** `http://127.0.0.1:8000/redoc`
-- **OpenAPI JSON:** `http://127.0.0.1:8000/openapi.json`
-- **Health Check:** `http://127.0.0.1:8000/health`
+- **Тестовые аккаунты (пароль `BookNest123`):**
+  - читатель (`member`): `ivan.petrov@edu.ektu.kz`
+  - библиотекарь (`librarian`): `maria.novikova@edu.ektu.kz`
 
-## Проверка качества (тесты, линтер, экспорт OpenAPI)
+## 5. Запуск тестов и проверок
 
-```bash
-# Запуск автотестов (проверяют 200, 201, 204, 404, 409, 422, 429)
-pytest -v
+```powershell
+# Создать отдельную тестовую БД (один раз)
+"SELECT 'CREATE DATABASE booknest_test' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'booknest_test')\gexec" | docker exec -i booknest_postgres psql -U booknest -d postgres
 
-# Проверка линтером ruff
+# Backend-тесты (10 тестов в изолированных транзакциях на booknest_test) и линтер
+pytest -q
 ruff check .
 
-# Перегенерация openapi.json
-python -c "import json; from app.main import app; open('openapi.json', 'w', encoding='utf-8').write(json.dumps(app.openapi(), ensure_ascii=False, indent=2) + '\n')"
+# Frontend-тесты (Vitest + React Testing Library), линтер и сборка
+npx vitest run
+npm run lint
+npm run build
 ```
-
-## Ключевые архитектурные решения (к защите)
-
-1. **Зачем разделять схемы на `Create`, `Update`, `Read`?**
-   - `Create` требует все обязательные поля и запрещает передачу `id`/`created_at`.
-   - `Update` делает все поля опциональными, чтобы `PATCH` обновлял только явно переданные поля (`model_dump(exclude_unset=True)`).
-   - `Read` описывает публичный контракт ответа и через `response_model` гарантированно скрывает служебные поля хранилища (`internal_shelf_note`, `internal_audit_tag`).
-2. **Почему хранилище передаётся через `Depends`?**
-   - Репозитории хранятся в `app.state` и инжектятся через `get_book_repository` / `get_author_repository`, что позволяет легко подменять их в тестах и безболезненно заменить на PostgreSQL в ЛР 8.
-3. **Реализованные бонусы:**
-   - Многополевая сортировка (`sort=-year,title`) с валидацией допустимых полей;
-   - Единый формат ошибок `ErrorResponse` через централизованные обработчики исключений (исключения Python никогда не утекают клиенту);
-   - Простое in-memory ограничение частоты изменяющих запросов (`429 Too Many Requests`).

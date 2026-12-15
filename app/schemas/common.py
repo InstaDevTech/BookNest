@@ -24,14 +24,15 @@ class ErrorDetail(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """Unified error response format returned by centralized exception handlers."""
+    """Unified error response format (code, message, details, request_id)."""
 
-    error: str = Field(..., description="Машиночитаемый код ошибки")
-    message: str = Field(..., description="Краткое описание проблемы")
+    code: str = Field(..., description="Машиночитаемый код ошибки")
+    message: str = Field(..., description="Человекочитаемое описание проблемы")
     details: list[ErrorDetail] = Field(
         default_factory=list,
-        description="Дополнительные сведения об ошибке",
+        description="Дополнительные сведения об ошибке по полям",
     )
+    request_id: str = Field(..., description="Идентификатор запроса (совпадает с X-Request-ID)")
 
 
 class HealthResponse(BaseModel):
