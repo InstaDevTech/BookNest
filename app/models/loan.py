@@ -61,3 +61,8 @@ class Loan(Base):
 
     book: Mapped["Book"] = relationship(back_populates="loans")
     user: Mapped["User"] = relationship(back_populates="loans")
+
+    @property
+    def book_title(self) -> str:
+        """Book title derived from eager-loaded Book relationship."""
+        return self.book.title if self.book is not None else f"Книга #{self.book_id}"

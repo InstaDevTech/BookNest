@@ -39,6 +39,7 @@ class LoanRead(BaseModel):
 
     id: int = Field(..., ge=1, description="Идентификатор выдачи")
     book_id: int = Field(..., ge=1, description="Идентификатор книги")
+    book_title: str = Field(..., description="Название выданной книги")
     user_id: int = Field(..., ge=1, description="Идентификатор читателя")
     borrowed_at: datetime = Field(..., description="Дата и время выдачи (UTC)")
     due_date: date = Field(..., description="Плановая дата возврата")

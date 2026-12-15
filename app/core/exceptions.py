@@ -1,4 +1,4 @@
-"""Centralized domain exceptions and unified JSON error handlers."""
+"""Centralized domain exceptions and unified JSON error handlers (with request_id)."""
 
 import logging
 
@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.request_context import get_request_id
 from app.schemas.common import ErrorDetail, ErrorResponse
 
 logger = logging.getLogger("booknest.errors")
@@ -26,7 +27,7 @@ class AppError(Exception):
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
-        self.error = error
+        self.code = error
         self.message = message
         self.details = details or []
         self.headers = headers or {}
@@ -97,15 +98,18 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
+        req_id = get_request_id()
         payload = ErrorResponse(
-            error=exc.error,
+            code=exc.code,
             message=exc.message,
             details=exc.details,
+            request_id=req_id,
         )
+        headers = {**exc.headers, "X-Request-ID": req_id}
         return JSONResponse(
             status_code=exc.status_code,
             content=payload.model_dump(),
-            headers=exc.headers or None,
+            headers=headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -113,6 +117,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
+        req_id = get_request_id()
         details: list[ErrorDetail] = []
         for err in exc.errors():
             loc = [str(part) for part in err.get("loc", ()) if part != "body"]
@@ -120,13 +125,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             details.append(ErrorDetail(field=field_name, message=err.get("msg", "Invalid value")))
 
         payload = ErrorResponse(
-            error="VALIDATION_ERROR",
+            code="VALIDATION_ERROR",
             message="Ошибка валидации входных данных",
             details=details,
+            request_id=req_id,
         )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=payload.model_dump(),
+            headers={"X-Request-ID": req_id},
         )
 
     @app.exception_handler(StarletteHTTPException)
@@ -134,22 +141,37 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request,
         exc: StarletteHTTPException,
     ) -> JSONResponse:
+        req_id = get_request_id()
         payload = ErrorResponse(
-            error=f"HTTP_{exc.status_code}",
+            code=f"HTTP_{exc.status_code}",
             message=str(exc.detail),
             details=[],
+            request_id=req_id,
         )
-        return JSONResponse(status_code=exc.status_code, content=payload.model_dump())
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=payload.model_dump(),
+            headers={"X-Request-ID": req_id},
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+        req_id = get_request_id()
+        logger.exception(
+            "[request_id=%s] Unhandled error on %s %s: %s",
+            req_id,
+            request.method,
+            request.url.path,
+            exc,
+        )
         payload = ErrorResponse(
-            error="INTERNAL_SERVER_ERROR",
+            code="INTERNAL_SERVER_ERROR",
             message="Внутренняя ошибка сервера. Повторите попытку позже.",
             details=[],
+            request_id=req_id,
         )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=payload.model_dump(),
+            headers={"X-Request-ID": req_id},
         )

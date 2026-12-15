@@ -13,8 +13,12 @@ class Settings(BaseSettings):
     debug: bool = False
     log_level: str = "INFO"
 
-    # Database connection string — exclusively from environment / .env
+    # Database connection strings — exclusively from environment / .env
     database_url: str = Field(..., description="PostgreSQL SQLAlchemy connection URL")
+    test_database_url: str | None = Field(
+        default=None,
+        description="Separate PostgreSQL URL for isolated pytest runs",
+    )
     sql_echo: bool = False
 
     # JWT authentication — SECRET_KEY has NO default value and must come from env/.env
