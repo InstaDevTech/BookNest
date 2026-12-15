@@ -1,10 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useForm, type DefaultValues } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
+import { listAuthors } from '../../api/books.js';
 import { ApiError } from '../../api/client.js';
 import { GENRES } from '../../api/genres.js';
 import type { GenreKey } from '../../api/types.js';
+import { useFetch } from '../../shared/hooks/useFetch.js';
 import { useUnsavedChangesGuard } from '../../shared/hooks/useUnsavedChangesGuard.js';
 import { Button } from '../../shared/ui/Button.js';
 import { FormField } from '../../shared/ui/FormField.js';
@@ -21,7 +23,6 @@ export interface BookFormProps {
 
 const EMPTY_VALUES: DefaultValues<BookFormValues> = {
     title: '',
-    author: '',
     isbn: '',
     description: '',
 };
@@ -31,6 +32,10 @@ export function BookForm({ mode, bookId, defaultValues }: BookFormProps) {
     const save = useSaveBook(mode, bookId);
     const [formError, setFormError] = useState<string | null>(null);
     const isLeavingAfterSave = useRef(false);
+
+    const authorsFetcher = useCallback((signal: AbortSignal) => listAuthors(signal), []);
+    const authorsQuery = useFetch(authorsFetcher);
+    const authors = authorsQuery.data ?? [];
 
     const {
         register,
@@ -51,7 +56,6 @@ export function BookForm({ mode, bookId, defaultValues }: BookFormProps) {
             return;
         }
 
-        // 422 и 409: ошибки показываются на конкретных полях
         const generalMessages: string[] = [];
         let isFirst = true;
         Object.entries(error.fieldErrors).forEach(([field, message]) => {
@@ -64,8 +68,9 @@ export function BookForm({ mode, bookId, defaultValues }: BookFormProps) {
         });
 
         if (isFirst) {
-            // Поля не названы (например 500 или сеть) - общая ошибка формы
-            setFormError(error.status === 0 ? 'Нет соединения с сервером. Проверьте сеть и повторите.' : error.message);
+            setFormError(
+                error.requestId ? `${error.message} (ID: ${error.requestId})` : error.message
+            );
         } else if (generalMessages.length > 0) {
             setFormError(generalMessages.join(' '));
         }
@@ -98,11 +103,26 @@ export function BookForm({ mode, bookId, defaultValues }: BookFormProps) {
 
                 <div className="form-grid">
                     <FormField id="book-title" label="Название" error={errors.title?.message}>
-                        {(control) => <input type="text" className="form-control" {...control} {...register('title')} />}
+                        {(control) => (
+                            <input type="text" className="form-control" {...control} {...register('title')} />
+                        )}
                     </FormField>
 
-                    <FormField id="book-author" label="Автор" error={errors.author?.message}>
-                        {(control) => <input type="text" className="form-control" {...control} {...register('author')} />}
+                    <FormField id="book-author" label="Автор" error={errors.author_id?.message}>
+                        {(control) => (
+                            <select
+                                className="form-control"
+                                {...control}
+                                {...register('author_id', { valueAsNumber: true })}
+                            >
+                                <option value="">Выберите автора</option>
+                                {authors.map((author) => (
+                                    <option key={author.id} value={author.id}>
+                                        {author.full_name}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                     </FormField>
 
                     <FormField id="book-genre" label="Жанр" error={errors.genre?.message}>
@@ -120,39 +140,85 @@ export function BookForm({ mode, bookId, defaultValues }: BookFormProps) {
 
                     <FormField id="book-year" label="Год публикации" error={errors.year?.message}>
                         {(control) => (
-                            <input type="number" inputMode="numeric" className="form-control" {...control} {...register('year', { valueAsNumber: true })} />
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                className="form-control"
+                                {...control}
+                                {...register('year', { valueAsNumber: true })}
+                            />
+                        )}
+                    </FormField>
+
+                    <FormField id="book-pages" label="Страниц" error={errors.pages?.message}>
+                        {(control) => (
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                className="form-control"
+                                {...control}
+                                {...register('pages', { valueAsNumber: true })}
+                            />
                         )}
                     </FormField>
 
                     <FormField
                         id="book-isbn"
                         label="ISBN"
-                        hint="10 или 13 цифр, например 978-5-17-123456-7"
+                        hint="10 или 13 цифр, например 978-5-4461-0960-9"
                         error={errors.isbn?.message}
                     >
-                        {(control) => <input type="text" className="form-control" {...control} {...register('isbn')} />}
-                    </FormField>
-
-                    <FormField id="book-total" label="Всего экземпляров" error={errors.totalCopies?.message}>
                         {(control) => (
-                            <input type="number" inputMode="numeric" className="form-control" {...control} {...register('totalCopies', { valueAsNumber: true })} />
+                            <input type="text" className="form-control" {...control} {...register('isbn')} />
                         )}
                     </FormField>
 
-                    <FormField id="book-available" label="Доступно экземпляров" error={errors.availableCopies?.message}>
+                    <FormField
+                        id="book-total"
+                        label="Всего экземпляров"
+                        error={errors.total_copies?.message}
+                    >
                         {(control) => (
-                            <input type="number" inputMode="numeric" className="form-control" {...control} {...register('availableCopies', { valueAsNumber: true })} />
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                className="form-control"
+                                {...control}
+                                {...register('total_copies', { valueAsNumber: true })}
+                            />
+                        )}
+                    </FormField>
+
+                    <FormField
+                        id="book-available"
+                        label="Доступно экземпляров"
+                        error={errors.available_copies?.message}
+                    >
+                        {(control) => (
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                className="form-control"
+                                {...control}
+                                {...register('available_copies', { valueAsNumber: true })}
+                            />
                         )}
                     </FormField>
                 </div>
 
                 <FormField id="book-description" label="Аннотация" error={errors.description?.message}>
-                    {(control) => <textarea rows={5} className="form-control" {...control} {...register('description')} />}
+                    {(control) => (
+                        <textarea rows={5} className="form-control" {...control} {...register('description')} />
+                    )}
                 </FormField>
 
                 <div className="book-details-actions">
                     <Button type="submit" variant="primary" disabled={isSubmitting}>
-                        {isSubmitting ? 'Сохраняем...' : mode === 'edit' ? 'Сохранить изменения' : 'Создать книгу'}
+                        {isSubmitting
+                            ? 'Сохраняем...'
+                            : mode === 'edit'
+                              ? 'Сохранить изменения'
+                              : 'Создать книгу'}
                     </Button>
                     <Button variant="secondary" disabled={isSubmitting} onClick={() => navigate(-1)}>
                         Отмена

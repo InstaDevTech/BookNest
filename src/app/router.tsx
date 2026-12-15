@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { BookPage } from '../pages/BookPage.js';
 import { CatalogPage } from '../pages/CatalogPage.js';
+import { LoansPage } from '../pages/LoansPage.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { NotFoundPage } from '../pages/NotFoundPage.js';
 import { RegisterPage } from '../pages/RegisterPage.js';
@@ -34,7 +35,10 @@ export const router = createBrowserRouter([
             },
             {
                 element: <RequireAuth />,
-                children: [{ path: 'wishlist', element: <WishlistPage /> }],
+                children: [
+                    { path: 'wishlist', element: <WishlistPage /> },
+                    { path: 'loans', element: <LoansPage /> },
+                ],
             },
             { path: 'login', element: <LoginPage /> },
             { path: 'register', element: <RegisterPage /> },
