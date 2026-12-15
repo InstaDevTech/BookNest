@@ -2,7 +2,6 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BookNest API",
-    "description": "REST API книжного клуба университета BookNest (PostgreSQL + SQLAlchemy + Alembic). Ресурсы: книги, авторы и выдачи с транзакциями и SQL-представлением просрочек.",
     "version": "1.0.0"
   },
   "paths": {
@@ -26,6 +25,219 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Регистрация нового читателя",
+        "description": "Создаёт учётную запись с ролью `member`, валидирует пароль (минимум 8 символов, буквы и цифры) и сохраняет bcrypt-хеш. Возвращает 409 при занятом e-mail.",
+        "operationId": "register_user_api_v1_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRegister"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Пользователь с таким e-mail уже существует",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации e-mail или пароля",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Превышен лимит запросов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/token": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Вход по OAuth2 password flow (выдача access и refresh JWT)",
+        "description": "Принимает `username` (e-mail) и `password` в формате `application/x-www-form-urlencoded`. При любой неудаче возвращает единое сообщение «Неверный e-mail или пароль» (401). Защищён ограничением частоты запросов (5 попыток за 5 минут -> 429).",
+        "operationId": "login_for_tokens_api_v1_auth_token_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_login_for_tokens_api_v1_auth_token_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Неверный e-mail или пароль",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Слишком много попыток входа",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Обновление access-токена по refresh-токену",
+        "description": "Проверяет подпись, срок действия и тип refresh-токена, выдавая новую пару JWT.",
+        "operationId": "refresh_tokens_api_v1_auth_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Недействительный или истёкший refresh-токен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Ошибка валидации тела запроса",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Данные текущего аутентифицированного пользователя",
+        "description": "Возвращает публичный профиль текущего пользователя (без password_hash).",
+        "operationId": "read_current_user_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Отсутствует или недействителен access-токен",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/api/v1/books": {
@@ -186,6 +398,11 @@
         "summary": "Создание новой книги",
         "description": "Добавляет новую книгу в каталог. Проверяет существование автора (`author_id`), уникальность ISBN (409 при дублировании) и ограничения Pydantic (422).",
         "operationId": "create_book_api_v1_books_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -203,6 +420,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BookRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -315,6 +552,11 @@
         "summary": "Частичное обновление книги",
         "description": "Обновляет только поля, явно переданные в теле запроса. Проверяет существование книги (404), нового автора (404), уникальность ISBN (409) и согласованность экземпляров (422).",
         "operationId": "update_book_api_v1_books__book_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "book_id",
@@ -349,6 +591,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BookRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -402,6 +664,11 @@
         "summary": "Удаление книги",
         "description": "Удаляет книгу из каталога и возвращает пустой ответ с кодом 204 No Content.",
         "operationId": "delete_book_api_v1_books__book_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "book_id",
@@ -422,6 +689,26 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
             "description": "Книга не найдена",
@@ -606,6 +893,11 @@
         "summary": "Создание нового автора",
         "description": "Создаёт нового автора в каталоге. Возвращает 201 Created, 409 Conflict при дублировании пары (full_name, birth_year) и 422 при ошибках валидации.",
         "operationId": "create_author_api_v1_authors_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -623,6 +915,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthorRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -725,6 +1037,11 @@
         "summary": "Частичное обновление автора",
         "description": "Обновляет только переданные поля автора. Возвращает 404, 409 или 422 при ошибках.",
         "operationId": "update_author_api_v1_authors__author_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "author_id",
@@ -759,6 +1076,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthorRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -812,6 +1149,11 @@
         "summary": "Удаление автора",
         "description": "Удаляет автора и возвращает 204 No Content без тела. Если у автора есть связанные книги в каталоге — возвращает 409 Conflict.",
         "operationId": "delete_author_api_v1_authors__author_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "author_id",
@@ -832,6 +1174,26 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
             "description": "Автор не найден",
@@ -1049,9 +1411,14 @@
         "tags": [
           "Loans"
         ],
-        "summary": "Список выдач книг",
-        "description": "Возвращает постраничный список всех выдач (новые сверху).",
+        "summary": "Список выдач книг (свои для member, все для librarian)",
+        "description": "Читатель видит только свои выдачи; библиотекарь видит все выдачи каталога.",
         "operationId": "list_loans_api_v1_loans_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "page",
@@ -1098,6 +1465,16 @@
               }
             }
           },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1115,8 +1492,13 @@
           "Loans"
         ],
         "summary": "Выдача книги читателю (транзакция)",
-        "description": "Атомарно блокирует строку книги (`SELECT FOR UPDATE`), проверяет наличие свободных экземпляров (`available_copies > 0`, иначе `409 Conflict`), уменьшает счётчик и создаёт запись в таблице `loans`.",
+        "description": "Атомарно блокирует строку книги (`SELECT FOR UPDATE`), проверяет наличие свободных экземпляров (`available_copies > 0`, иначе `409 Conflict`), уменьшает счётчик и создаёт запись в `loans`. Читатель может брать книги только на себя.",
         "operationId": "issue_loan_api_v1_loans_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1134,6 +1516,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoanRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Попытка оформить выдачу на другого читателя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1186,9 +1588,14 @@
         "tags": [
           "Loans"
         ],
-        "summary": "Отчёт по просроченным выдачам (PostgreSQL VIEW v_overdue_loans)",
-        "description": "Читает просроченные выдачи из SQL-представления `v_overdue_loans` (созданного второй миграцией Alembic) с количеством дней просрочки и контактами читателя.",
+        "summary": "Отчёт по просроченным выдачам (PostgreSQL VIEW v_overdue_loans, только librarian)",
+        "description": "Читает просроченные выдачи из SQL-представления `v_overdue_loans` с количеством дней просрочки и контактами читателя. Доступно только роли `librarian`.",
         "operationId": "list_overdue_loans_api_v1_loans_overdue_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "page",
@@ -1235,6 +1642,26 @@
               }
             }
           },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Требуется роль librarian",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1249,13 +1676,18 @@
       }
     },
     "/api/v1/loans/{loan_id}": {
-      "patch": {
+      "get": {
         "tags": [
           "Loans"
         ],
-        "summary": "Возврат книги по выдаче (транзакция)",
-        "description": "Фиксирует возврат книги (`status = 'returned'`, `returned_at = NOW()`) и атомарно увеличивает `available_copies` книги.",
-        "operationId": "return_loan_api_v1_loans__loan_id__patch",
+        "summary": "Детали выдачи по идентификатору (проверка владения)",
+        "description": "Возвращает выдачу её владельцу или библиотекарю. При попытке доступа к чужой выдаче возвращает **404 Not Found** (а не 403), предотвращая перебор идентификаторов (IDOR).",
+        "operationId": "get_loan_api_v1_loans__loan_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "loan_id",
@@ -1280,6 +1712,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoanRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Выдача не найдена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Некорректный идентификатор",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "Возврат книги по выдаче (транзакция + проверка владения)",
+        "description": "Фиксирует возврат книги (`status = 'returned'`, `returned_at = NOW()`) и атомарно увеличивает `available_copies`. Читатель может вернуть только свою выдачу (чужая -> 404).",
+        "operationId": "return_loan_api_v1_loans__loan_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "loan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Идентификатор выдачи",
+              "examples": [
+                1
+              ],
+              "title": "Loan Id"
+            },
+            "description": "Идентификатор выдачи"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1594,6 +2108,63 @@
             "bio": "Обновлённая биография автора в каталоге BookNest."
           }
         ]
+      },
+      "Body_login_for_tokens_api_v1_auth_token_post": {
+        "properties": {
+          "grant_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "password"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Type"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": ""
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Body_login_for_tokens_api_v1_auth_token_post"
       },
       "BookCreate": {
         "properties": {
@@ -2121,10 +2692,17 @@
             ]
           },
           "user_id": {
-            "type": "integer",
-            "minimum": 1.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "User Id",
-            "description": "Идентификатор читателя",
+            "description": "Идентификатор читателя (для member подставляется автоматически)",
             "examples": [
               9
             ]
@@ -2146,8 +2724,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "book_id",
-          "user_id"
+          "book_id"
         ],
         "title": "LoanCreate",
         "description": "Request schema for issuing a book loan via POST /api/v1/loans."
@@ -2452,6 +3029,139 @@
         ],
         "title": "PaginatedResponse[OverdueLoanRead]"
       },
+      "RefreshRequest": {
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "minLength": 10,
+            "title": "Refresh Token",
+            "description": "Действующий refresh-токен"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshRequest",
+        "description": "Request body for POST /api/v1/auth/refresh."
+      },
+      "TokenPair": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token",
+            "description": "Короткоживущий JWT access-токен"
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token",
+            "description": "Refresh-токен для обновления access-токена"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "description": "Тип токена (Bearer)",
+            "default": "bearer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token"
+        ],
+        "title": "TokenPair",
+        "description": "JWT access and refresh token pair returned by /auth/token and /auth/refresh."
+      },
+      "UserRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "librarian"
+            ],
+            "title": "Role"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "full_name",
+          "role",
+          "is_active",
+          "created_at"
+        ],
+        "title": "UserRead",
+        "description": "Public user representation — intentionally excludes password_hash."
+      },
+      "UserRegister": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Email",
+            "description": "Электронная почта пользователя",
+            "examples": [
+              "new.reader@edu.ektu.kz"
+            ]
+          },
+          "full_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Full Name",
+            "description": "Полное имя читателя",
+            "examples": [
+              "Алексей Смирнов"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "description": "Пароль: минимум 8 символов, должен содержать буквы и цифры",
+            "examples": [
+              "Reader2026"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "full_name",
+          "password"
+        ],
+        "title": "UserRegister",
+        "description": "Registration payload for POST /api/v1/auth/register (role is always 'member')."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -2484,6 +3194,17 @@
           "type"
         ],
         "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "OAuth2PasswordBearer": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "/api/v1/auth/token"
+          }
+        }
       }
     }
   }

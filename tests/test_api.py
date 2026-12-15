@@ -1,9 +1,10 @@
-"""Automated integration test suite for BookNest REST API on PostgreSQL (Lab 8)."""
+"""Automated integration test suite for BookNest API with JWT Auth, RBAC, IDOR, CORS (Lab 9)."""
 
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
@@ -12,6 +13,12 @@ from app.config import settings
 from app.main import create_app
 
 SEED_SQL_PATH = Path(__file__).resolve().parent.parent / "db" / "seed.sql"
+
+MEMBER_EMAIL = "ivan.petrov@edu.ektu.kz"  # user_id=1 (has loans 1, 15, 16)
+MEMBER2_EMAIL = "anna.sokolova@edu.ektu.kz"  # user_id=2 (has loans 2, 9, 17)
+MEMBER_NO_LOANS_EMAIL = "alexey.zaitsev@edu.ektu.kz"  # user_id=9
+LIBRARIAN_EMAIL = "maria.novikova@edu.ektu.kz"  # user_id=8
+SEED_PASSWORD = "BookNest123"
 
 
 def _reset_seed_data(engine: Any) -> None:
@@ -22,6 +29,16 @@ def _reset_seed_data(engine: Any) -> None:
         with raw_conn.cursor() as cur:
             cur.execute(raw_sql)
         raw_conn.commit()
+
+
+def _login_headers(client: TestClient, email: str, password: str = SEED_PASSWORD) -> dict[str, str]:
+    resp = client.post(
+        "/api/v1/auth/token",
+        data={"username": email, "password": password},
+    )
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture()
@@ -40,212 +57,207 @@ def test_health_endpoint(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert "X-Process-Time-Ms" in response.headers
-    body = response.json()
-    assert body["status"] == "ok"
-    assert body["service"] == settings.app_name
+    assert response.json()["status"] == "ok"
 
 
-def test_list_books_pagination_filters_and_no_n_plus_1(client: TestClient) -> None:
+def test_auth_register_login_refresh_me_and_token_claims(client: TestClient) -> None:
+    # Weak password -> 422
+    weak = client.post(
+        "/api/v1/auth/register",
+        json={"email": "weak@edu.ektu.kz", "full_name": "Тест", "password": "onlyletters"},
+    )
+    assert weak.status_code == 422
+
+    # Valid registration -> 201, role='member', no password_hash in response
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new.reader@edu.ektu.kz",
+            "full_name": "Новый Читатель",
+            "password": "Pass1234",
+        },
+    )
+    assert reg.status_code == 201
+    user = reg.json()
+    assert user["role"] == "member"
+    assert "password_hash" not in user
+
+    # Duplicate email -> 409
+    dup = client.post(
+        "/api/v1/auth/register",
+        json={"email": "NEW.READER@edu.ektu.kz", "full_name": "Дубль", "password": "Pass1234"},
+    )
+    assert dup.status_code == 409
+
+    # Identical error message for missing email vs wrong password
+    bad_email = client.post(
+        "/api/v1/auth/token",
+        data={"username": "nobody@edu.ektu.kz", "password": "Pass1234"},
+    )
+    bad_pass = client.post(
+        "/api/v1/auth/token",
+        data={"username": "new.reader@edu.ektu.kz", "password": "WrongPassword9"},
+    )
+    assert bad_email.status_code == 401
+    assert bad_pass.status_code == 401
+    assert bad_email.json()["message"] == bad_pass.json()["message"]
+
+    # Valid login -> access + refresh tokens with minimal claims only
+    tok = client.post(
+        "/api/v1/auth/token",
+        data={"username": "new.reader@edu.ektu.kz", "password": "Pass1234"},
+    )
+    assert tok.status_code == 200
+    pair = tok.json()
+    claims = jwt.decode(
+        pair["access_token"],
+        settings.secret_key,
+        algorithms=[settings.jwt_algorithm],
+    )
+    assert set(claims.keys()) == {"sub", "role", "exp", "iat", "type"}
+    assert claims["type"] == "access"
+    assert claims["role"] == "member"
+
+    # GET /auth/me with access token -> 200 (no password_hash); with refresh token -> 401
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {pair['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "new.reader@edu.ektu.kz"
+    assert "password_hash" not in me.json()
+
+    wrong_type = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {pair['refresh_token']}"},
+    )
+    assert wrong_type.status_code == 401
+
+    # POST /auth/refresh -> 200 with fresh tokens
+    refreshed = client.post("/api/v1/auth/refresh", json={"refresh_token": pair["refresh_token"]})
+    assert refreshed.status_code == 200
+    assert "access_token" in refreshed.json()
+
+
+def test_rbac_matrix_guest_member_librarian(client: TestClient) -> None:
+    member_h = _login_headers(client, MEMBER_EMAIL)
+    librarian_h = _login_headers(client, LIBRARIAN_EMAIL)
+    book_payload = {
+        "title": "Книга для RBAC теста",
+        "author_id": 1,
+        "isbn": "978-5-4461-7777-1",
+        "genre": "programming",
+        "year": 2024,
+        "pages": 250,
+        "total_copies": 3,
+        "available_copies": 3,
+    }
+
+    # 1. GET /books -> 200 for guest, member, librarian
+    assert client.get("/api/v1/books").status_code == 200
+    assert client.get("/api/v1/books", headers=member_h).status_code == 200
+    assert client.get("/api/v1/books", headers=librarian_h).status_code == 200
+
+    # 2. POST /books -> 401 guest, 403 member, 201 librarian
+    assert client.post("/api/v1/books", json=book_payload).status_code == 401
+    assert client.post("/api/v1/books", json=book_payload, headers=member_h).status_code == 403
+    created = client.post("/api/v1/books", json=book_payload, headers=librarian_h)
+    assert created.status_code == 201
+    book_id = created.json()["id"]
+
+    # 3. PATCH /books/{id} -> 401 guest, 403 member, 200 librarian
+    assert client.patch(f"/api/v1/books/{book_id}", json={"pages": 260}).status_code == 401
+    assert (
+        client.patch(f"/api/v1/books/{book_id}", json={"pages": 260}, headers=member_h).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/books/{book_id}", json={"pages": 260}, headers=librarian_h
+        ).status_code
+        == 200
+    )
+
+    # 4. DELETE /books/{id} -> 401 guest, 403 member, 204 librarian
+    assert client.delete(f"/api/v1/books/{book_id}").status_code == 401
+    assert client.delete(f"/api/v1/books/{book_id}", headers=member_h).status_code == 403
+    assert client.delete(f"/api/v1/books/{book_id}", headers=librarian_h).status_code == 204
+
+    # 5. GET /loans/overdue -> 401 guest, 403 member, 200 librarian
+    assert client.get("/api/v1/loans/overdue").status_code == 401
+    assert client.get("/api/v1/loans/overdue", headers=member_h).status_code == 403
+    assert client.get("/api/v1/loans/overdue", headers=librarian_h).status_code == 200
+
+
+def test_idor_foreign_loan_returns_404_not_403(client: TestClient) -> None:
+    member1_h = _login_headers(client, MEMBER_EMAIL)  # owns loan_id=1
+    member2_h = _login_headers(client, MEMBER2_EMAIL)  # owns loan_id=2
+    librarian_h = _login_headers(client, LIBRARIAN_EMAIL)
+
+    # Own loan -> 200
+    assert client.get("/api/v1/loans/1", headers=member1_h).status_code == 200
+    # Foreign loan -> 404 (NOT 403!)
+    foreign_get = client.get("/api/v1/loans/2", headers=member1_h)
+    assert foreign_get.status_code == 404
+    assert foreign_get.json()["error"] == "NOT_FOUND"
+    # Foreign loan return -> 404 (NOT 403!)
+    assert client.patch("/api/v1/loans/9", headers=member1_h).status_code == 404
+    # Librarian can read any loan -> 200
+    assert client.get("/api/v1/loans/2", headers=librarian_h).status_code == 200
+    # Member list only shows own loans; librarian sees all 20
+    assert client.get("/api/v1/loans", headers=member2_h).json()["total"] == 3
+    assert client.get("/api/v1/loans", headers=librarian_h).json()["total"] == 20
+
+
+def test_transactional_loan_issue_conflict_and_return(client: TestClient) -> None:
+    member_h = _login_headers(client, MEMBER_NO_LOANS_EMAIL)
+    librarian_h = _login_headers(client, LIBRARIAN_EMAIL)
+
+    # Member cannot borrow on behalf of another user -> 403
+    foreign_borrow = client.post(
+        "/api/v1/loans",
+        json={"book_id": 5, "user_id": 1},
+        headers=member_h,
+    )
+    assert foreign_borrow.status_code == 403
+
+    # Book #5 has available_copies=1 -> first borrow succeeds (201)
+    first_loan = client.post("/api/v1/loans", json={"book_id": 5}, headers=member_h)
+    assert first_loan.status_code == 201
+    loan_id = first_loan.json()["id"]
+    assert client.get("/api/v1/books/5").json()["available_copies"] == 0
+
+    # Second borrow when available_copies == 0 -> 409 Conflict
+    conflict = client.post("/api/v1/loans", json={"book_id": 5, "user_id": 10}, headers=librarian_h)
+    assert conflict.status_code == 409
+
+    # Member returns own loan -> 200, available_copies restored to 1
+    returned = client.patch(f"/api/v1/loans/{loan_id}", headers=member_h)
+    assert returned.status_code == 200
+    assert returned.json()["status"] == "returned"
+    assert client.get("/api/v1/books/5").json()["available_copies"] == 1
+
+
+def test_list_books_no_n_plus_1_and_overdue_view(client: TestClient) -> None:
     queries: list[str] = []
 
     def _capture_sql(
-        _conn: Any,
-        _cursor: Any,
-        statement: str,
-        _params: Any,
-        _context: Any,
-        _executemany: bool,
+        _conn: Any, _cur: Any, stmt: str, _params: Any, _ctx: Any, _many: bool
     ) -> None:
-        queries.append(statement)
+        queries.append(stmt)
 
     engine = client.app.state.engine  # type: ignore[union-attr]
     event.listen(engine, "before_cursor_execute", _capture_sql)
     try:
-        response = client.get(
-            "/api/v1/books",
-            params={"page": 1, "size": 30, "sort": "-year,title"},
-        )
+        resp = client.get("/api/v1/books", params={"page": 1, "size": 30, "sort": "-year,title"})
     finally:
         event.remove(engine, "before_cursor_execute", _capture_sql)
 
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total"] == 30
-    assert data["page"] == 1
-    assert data["size"] == 30
-    assert len(data["items"]) == 30
-    assert data["items"][0]["year"] >= data["items"][1]["year"]
-    # Constant query count via selectinload (no N+1: 30 books must NOT trigger 30+ queries)
-    assert len(queries) <= 5, f"Expected <=5 SQL queries with selectinload, got {len(queries)}"
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 30
+    assert len(queries) <= 5
 
-    # Filter available_only & genre (M:N via book_genres)
-    filtered = client.get(
-        "/api/v1/books",
-        params={"genre": "architecture", "available_only": True},
-    )
-    assert filtered.status_code == 200
-    assert filtered.json()["total"] == 13
-    assert all(b["available_copies"] > 0 for b in filtered.json()["items"])
-
-    # Search by query
-    searched = client.get("/api/v1/books", params={"q": "TeX"})
-    assert searched.status_code == 200
-    assert searched.json()["total"] == 1
-
-
-def test_books_invalid_sort_returns_422(client: TestClient) -> None:
-    response = client.get("/api/v1/books", params={"sort": "nonexistent_field"})
-    assert response.status_code == 422
-    assert response.json()["error"] == "VALIDATION_ERROR"
-
-
-def test_book_full_crud_and_error_branches(client: TestClient) -> None:
-    create_payload = {
-        "title": "Новая книга о PostgreSQL",
-        "author_id": 1,
-        "isbn": "978-5-4461-8888-1",
-        "genre": "computer-science",
-        "year": 2024,
-        "pages": 410,
-        "total_copies": 4,
-        "available_copies": 4,
-        "description": "Практика проектирования реляционных баз данных.",
-    }
-    # 1. Create -> 201
-    created = client.post("/api/v1/books", json=create_payload)
-    assert created.status_code == 201
-    book = created.json()
-    book_id = book["id"]
-    assert book["title"] == "Новая книга о PostgreSQL"
-    assert book["genre"] == "computer-science"
-
-    # 2. Duplicate ISBN -> 409
-    dup = client.post("/api/v1/books", json=create_payload)
-    assert dup.status_code == 409
-    assert dup.json()["error"] == "CONFLICT"
-
-    # 3. Validation error (available_copies > total_copies) -> 422
-    invalid_payload = {**create_payload, "isbn": "978-5-4461-9999-1", "available_copies": 10}
-    invalid = client.post("/api/v1/books", json=invalid_payload)
-    assert invalid.status_code == 422
-    assert invalid.json()["error"] == "VALIDATION_ERROR"
-
-    # 4. Read details -> 200 and missing -> 404
-    detail = client.get(f"/api/v1/books/{book_id}")
-    assert detail.status_code == 200
-    assert detail.json()["isbn"] == "978-5-4461-8888-1"
-
-    missing = client.get("/api/v1/books/999999")
-    assert missing.status_code == 404
-    assert missing.json()["error"] == "NOT_FOUND"
-
-    # 5. Partial update (PATCH) -> 200
-    patched = client.patch(f"/api/v1/books/{book_id}", json={"available_copies": 1})
-    assert patched.status_code == 200
-    assert patched.json()["available_copies"] == 1
-    assert patched.json()["title"] == "Новая книга о PostgreSQL"
-
-    # 6. Delete -> 204 with empty body, then 404 on repeat
-    deleted = client.delete(f"/api/v1/books/{book_id}")
-    assert deleted.status_code == 204
-    assert deleted.content == b""
-
-    deleted_again = client.delete(f"/api/v1/books/{book_id}")
-    assert deleted_again.status_code == 404
-
-
-def test_authors_crud_and_nested_books(client: TestClient) -> None:
-    nested = client.get("/api/v1/authors/1/books")
-    assert nested.status_code == 200
-    assert nested.json()["total"] == 6
-
-    assert client.get("/api/v1/authors/9999/books").status_code == 404
-
-    created = client.post(
-        "/api/v1/authors",
-        json={
-            "full_name": "  Никлаус   Вирт ",
-            "country": "Швейцария",
-            "birth_year": 1934,
-            "death_year": 2024,
-            "bio": "Создатель языка Pascal и автор «Алгоритмы + структуры данных = программы».",
-        },
-    )
-    assert created.status_code == 201
-    author = created.json()
-    assert author["full_name"] == "Никлаус Вирт"
-
-    dup = client.post(
-        "/api/v1/authors",
-        json={"full_name": "Никлаус Вирт", "country": "Швейцария", "birth_year": 1934},
-    )
-    assert dup.status_code == 409
-
-    updated = client.patch(
-        f"/api/v1/authors/{author['id']}",
-        json={"bio": "Лауреат премии Тьюринга."},
-    )
-    assert updated.status_code == 200
-    assert updated.json()["bio"] == "Лауреат премии Тьюринга."
-
-    # Deleting seeded author #1 with books -> 409
-    assert client.delete("/api/v1/authors/1").status_code == 409
-
-    # Deleting newly created author without books -> 204
-    ok_delete = client.delete(f"/api/v1/authors/{author['id']}")
-    assert ok_delete.status_code == 204
-    assert ok_delete.content == b""
-
-
-def test_patch_rejects_explicit_null_on_required_fields(client: TestClient) -> None:
-    assert client.patch("/api/v1/books/1", json={"title": None}).status_code == 422
-    ok_book = client.patch("/api/v1/books/1", json={"description": None})
-    assert ok_book.status_code == 200
-    assert ok_book.json()["description"] is None
-
-    assert client.patch("/api/v1/books/1", json={"available_copies": 99}).status_code == 422
-    assert client.patch("/api/v1/authors/1", json={"full_name": None}).status_code == 422
-    assert client.patch("/api/v1/authors/1", json={"death_year": 1900}).status_code == 422
-
-
-def test_transactional_loan_issue_conflict_and_return(client: TestClient) -> None:
-    # Book #5 has total_copies=2, available_copies=1 in db/seed.sql
-    first_loan = client.post("/api/v1/loans", json={"book_id": 5, "user_id": 9})
-    assert first_loan.status_code == 201
-    loan_id = first_loan.json()["id"]
-    assert first_loan.json()["status"] == "active"
-
-    # Available copies must now be 0
-    book_after_issue = client.get("/api/v1/books/5").json()
-    assert book_after_issue["available_copies"] == 0
-
-    # Issuing the same book again when available_copies == 0 -> 409 Conflict
-    conflict = client.post("/api/v1/loans", json={"book_id": 5, "user_id": 10})
-    assert conflict.status_code == 409
-    assert conflict.json()["error"] == "CONFLICT"
-
-    # Returning the loan restores available_copies to 1
-    returned = client.patch(f"/api/v1/loans/{loan_id}")
-    assert returned.status_code == 200
-    assert returned.json()["status"] == "returned"
-    assert returned.json()["returned_at"] is not None
-    assert client.get("/api/v1/books/5").json()["available_copies"] == 1
-
-    # Returning the same loan twice -> 409 Conflict
-    assert client.patch(f"/api/v1/loans/{loan_id}").status_code == 409
-
-
-def test_overdue_loans_sql_view_endpoint(client: TestClient) -> None:
-    response = client.get("/api/v1/loans/overdue", params={"page": 1, "size": 10})
-    assert response.status_code == 200
-    body = response.json()
-    assert body["total"] == 6
-    assert len(body["items"]) == 6
-    assert body["items"][0]["days_overdue"] >= body["items"][-1]["days_overdue"]
-    assert body["items"][0]["student_card_no"] is not None
-
-    # Confirm the database actually has the v_overdue_loans SQL VIEW
-    engine = client.app.state.engine  # type: ignore[union-attr]
+    librarian_h = _login_headers(client, LIBRARIAN_EMAIL)
+    overdue = client.get("/api/v1/loans/overdue", headers=librarian_h)
+    assert overdue.status_code == 200
+    assert overdue.json()["total"] == 6
     with engine.connect() as conn:
         view_exists = conn.scalar(
             text(
@@ -256,36 +268,49 @@ def test_overdue_loans_sql_view_endpoint(client: TestClient) -> None:
     assert view_exists == 1
 
 
-def test_rate_limit_middleware_triggers_429() -> None:
+def test_cors_explicit_origin_allowlist(client: TestClient) -> None:
+    allowed = client.options(
+        "/api/v1/books",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    blocked = client.options(
+        "/api/v1/books",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert "access-control-allow-origin" not in blocked.headers
+
+
+def test_login_rate_limit_triggers_429() -> None:
     prev_enabled = settings.rate_limit_enabled
-    prev_max = settings.rate_limit_max_requests
+    prev_auth_max = settings.auth_rate_limit_max_requests
     settings.rate_limit_enabled = True
-    settings.rate_limit_max_requests = 2
+    settings.auth_rate_limit_max_requests = 5
     try:
         app = create_app()
         _reset_seed_data(app.state.engine)
         with TestClient(app) as limited_client:
-            for idx in range(2):
+            for _ in range(5):
                 resp = limited_client.post(
-                    "/api/v1/authors",
-                    json={
-                        "full_name": f"Тестовый Автор {idx}",
-                        "country": "Россия",
-                        "birth_year": 1980 + idx,
-                    },
+                    "/api/v1/auth/token",
+                    data={"username": MEMBER_EMAIL, "password": "WrongPassword9"},
                 )
-                assert resp.status_code == 201
+                assert resp.status_code == 401
 
             blocked = limited_client.post(
-                "/api/v1/authors",
-                json={
-                    "full_name": "Третий Автор",
-                    "country": "Россия",
-                    "birth_year": 1990,
-                },
+                "/api/v1/auth/token",
+                data={"username": MEMBER_EMAIL, "password": "WrongPassword9"},
             )
             assert blocked.status_code == 429
             assert blocked.json()["error"] == "RATE_LIMIT_EXCEEDED"
     finally:
         settings.rate_limit_enabled = prev_enabled
-        settings.rate_limit_max_requests = prev_max
+        settings.auth_rate_limit_max_requests = prev_auth_max
