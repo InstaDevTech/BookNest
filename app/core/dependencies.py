@@ -1,18 +1,36 @@
-"""Reusable FastAPI dependencies: per-request DB session, pagination, sort, and services."""
+"""Reusable FastAPI dependencies: DB session, pagination, auth, RBAC, and ownership."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Annotated
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, Path, Query, Request
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.exceptions import DomainValidationError
+from app.config import settings
+from app.core.exceptions import (
+    DomainValidationError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+)
+from app.core.security import decode_token
+from app.models.loan import Loan
+from app.models.user import User
 from app.repositories.author_repository import AuthorRepository
 from app.repositories.book_repository import BookRepository
 from app.repositories.loan_repository import LoanRepository
+from app.repositories.user_repository import UserRepository
+from app.schemas.auth import UserRole
+from app.services.auth_service import AuthService
 from app.services.author_service import AuthorService
 from app.services.book_service import BookService
 from app.services.loan_service import LoanService
+
+oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.api_v1_prefix}/auth/token",
+    auto_error=False,
+)
 
 
 class PaginationParams:
@@ -39,12 +57,10 @@ class PaginationParams:
 
     @property
     def offset(self) -> int:
-        """Zero-based slice offset computed from page and size."""
         return (self.page - 1) * self.size
 
     @property
     def limit(self) -> int:
-        """Maximum number of items to return."""
         return self.size
 
 
@@ -85,8 +101,55 @@ def get_db(request: Request) -> Generator[Session, None, None]:
         session.close()
 
 
+# --- Auth Dependency 1: Authentication (401) ---
+def get_current_user(
+    token: Annotated[str | None, Depends(oauth2_scheme)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Validate Bearer access JWT and return the active User entity (HTTP 401 otherwise)."""
+    if not token:
+        raise UnauthorizedError("Требуется токен доступа (Authorization: Bearer)")
+
+    claims = decode_token(token, expected_type="access")
+    user = UserRepository(db).get_by_id(claims.sub)
+    if user is None or not user.is_active:
+        raise UnauthorizedError("Пользователь не найден или деактивирован")
+    return user
+
+
+# --- Auth Dependency 2: Role-Based Authorization (403) ---
+def require_role(*allowed_roles: UserRole) -> Callable[..., User]:
+    """Dependency factory verifying that current_user holds one of allowed_roles (HTTP 403)."""
+
+    def _role_checker(current_user: Annotated[User, Depends(get_current_user)]) -> User:
+        if current_user.role not in allowed_roles:
+            raise ForbiddenError("Недостаточно прав для выполнения данной операции")
+        return current_user
+
+    return _role_checker
+
+
+# --- Auth Dependency 3: Object-Level Ownership Check (404 on foreign resource, not 403) ---
+def get_owned_loan(
+    loan_id: Annotated[int, Path(ge=1, description="Идентификатор выдачи", examples=[1])],
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Loan:
+    """Fetch a loan and enforce ownership: returns 404 (not 403) for another user's loan."""
+    loan = LoanRepository(db).get_by_id(loan_id)
+    if loan is None:
+        raise NotFoundError("Выдача", loan_id)
+    if current_user.role != "librarian" and loan.user_id != current_user.id:
+        # Deliberately return 404 instead of 403 to prevent IDOR enumeration
+        raise NotFoundError("Выдача", loan_id)
+    return loan
+
+
+def get_auth_service(db: Annotated[Session, Depends(get_db)]) -> AuthService:
+    return AuthService(session=db, user_repo=UserRepository(db))
+
+
 def get_author_service(db: Annotated[Session, Depends(get_db)]) -> AuthorService:
-    """Construct AuthorService with per-request repositories."""
     return AuthorService(
         session=db,
         author_repo=AuthorRepository(db),
@@ -95,7 +158,6 @@ def get_author_service(db: Annotated[Session, Depends(get_db)]) -> AuthorService
 
 
 def get_book_service(db: Annotated[Session, Depends(get_db)]) -> BookService:
-    """Construct BookService with per-request repositories."""
     return BookService(
         session=db,
         book_repo=BookRepository(db),
@@ -105,7 +167,6 @@ def get_book_service(db: Annotated[Session, Depends(get_db)]) -> BookService:
 
 
 def get_loan_service(db: Annotated[Session, Depends(get_db)]) -> LoanService:
-    """Construct LoanService with per-request repositories."""
     return LoanService(
         session=db,
         loan_repo=LoanRepository(db),

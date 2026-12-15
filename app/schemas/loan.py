@@ -12,7 +12,12 @@ class LoanCreate(BaseModel):
     """Request schema for issuing a book loan via POST /api/v1/loans."""
 
     book_id: int = Field(..., ge=1, description="Идентификатор выдаваемой книги", examples=[1])
-    user_id: int = Field(..., ge=1, description="Идентификатор читателя", examples=[9])
+    user_id: int | None = Field(
+        default=None,
+        ge=1,
+        description="Идентификатор читателя (для member подставляется автоматически)",
+        examples=[9],
+    )
     due_date: date | None = Field(
         default=None,
         description="Плановая дата возврата (по умолчанию +14 дней от сегодня)",

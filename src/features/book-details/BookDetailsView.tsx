@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FALLBACK_COVER } from '../../api/books.js';
 import { useBook } from './useBook.js';
 import type { UiState } from '../../api/types.js';
+import { useAuth } from '../../shared/context/AuthContext.js';
 import { Badge } from '../../shared/ui/Badge.js';
 import { Button } from '../../shared/ui/Button.js';
 import { ErrorBox } from '../../shared/ui/ErrorBox.js';
@@ -20,6 +21,7 @@ export function BookDetailsView({
     onToggleWishlist,
 }: BookDetailsViewProps) {
     const navigate = useNavigate();
+    const { isLibrarian } = useAuth();
     const { data, error, status, reload } = useBook(bookId);
     const uiState: UiState = status;
     const book = data?.book ?? null;
@@ -69,7 +71,11 @@ export function BookDetailsView({
                                             {isInWishlist ? '✓ В желаемом' : '♡ Хочу прочитать'}
                                         </Button>
                                         <Link className="btn btn-secondary" to="/books">&larr; В каталог</Link>
-                                        <Link className="btn btn-outline" to={`/books/${encodeURIComponent(book.id)}/edit`}>Редактировать</Link>
+                                        {isLibrarian && (
+                                            <Link className="btn btn-outline" to={`/books/${encodeURIComponent(book.id)}/edit`}>
+                                                Редактировать
+                                            </Link>
+                                        )}
                                     </div>
                                 </section>
                             </div>

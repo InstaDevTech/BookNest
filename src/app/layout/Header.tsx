@@ -7,7 +7,7 @@ import { Button } from '../../shared/ui/Button.js';
 
 export function Header() {
     const { theme, toggleTheme } = useTheme();
-    const { user, logout } = useAuth();
+    const { user, isLibrarian, logout } = useAuth();
     const wishlist = useWishlist();
     const { pathname } = useLocation();
 
@@ -17,7 +17,10 @@ export function Header() {
     return (
         <header className="page-header">
             <p className="booknest-title">
-                <Link to="/books"><strong>BookNest</strong></Link> - Библиотека книг
+                <Link to="/books">
+                    <strong>BookNest</strong>
+                </Link>{' '}
+                - Библиотека книг
             </p>
             <nav aria-label="Основная навигация" className="page-header-nav">
                 <ul>
@@ -26,21 +29,33 @@ export function Header() {
                             Каталог
                         </Link>
                     </li>
-                    <li>
-                        <NavLink to="/books/new">Добавить книгу</NavLink>
-                    </li>
+                    {isLibrarian && (
+                        <li>
+                            <NavLink to="/books/new">Добавить книгу</NavLink>
+                        </li>
+                    )}
                     <li>
                         <NavLink to="/wishlist">
                             Мой список <Badge variant="accent">{wishlist.items.length}</Badge>
                         </NavLink>
                     </li>
-                    <li>
-                        {user ? (
-                            <Link to="/login" onClick={logout}>Выйти ({user.name})</Link>
-                        ) : (
-                            <NavLink to="/login">Войти</NavLink>
-                        )}
-                    </li>
+                    {user ? (
+                        <li>
+                            <Link to="/login" onClick={logout}>
+                                Выйти ({user.full_name} ·{' '}
+                                {user.role === 'librarian' ? 'библиотекарь' : 'читатель'})
+                            </Link>
+                        </li>
+                    ) : (
+                        <>
+                            <li>
+                                <NavLink to="/login">Войти</NavLink>
+                            </li>
+                            <li>
+                                <NavLink to="/register">Регистрация</NavLink>
+                            </li>
+                        </>
+                    )}
                 </ul>
             </nav>
 

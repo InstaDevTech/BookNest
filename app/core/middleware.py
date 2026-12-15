@@ -42,11 +42,12 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
 
 class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
-    """Simple sliding-window in-memory rate limiter for mutating endpoints."""
+    """Sliding-window in-memory rate limiter for /auth/token (5/5min) and mutating endpoints."""
 
     def __init__(self, app: ASGIApp) -> None:
         super().__init__(app)
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._auth_hits: dict[str, deque[float]] = defaultdict(deque)
 
     async def dispatch(
         self,
@@ -58,6 +59,30 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
 
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
+
+        # Stricter brute-force protection on OAuth2 login endpoint (default: 5 / 300s)
+        auth_token_path = f"{settings.api_v1_prefix}/auth/token"
+        if request.method == "POST" and request.url.path == auth_token_path:
+            auth_window = settings.auth_rate_limit_window_seconds
+            auth_timestamps = self._auth_hits[client_ip]
+            while auth_timestamps and (now - auth_timestamps[0]) > auth_window:
+                auth_timestamps.popleft()
+            if len(auth_timestamps) >= settings.auth_rate_limit_max_requests:
+                payload = ErrorResponse(
+                    error="RATE_LIMIT_EXCEEDED",
+                    message=(
+                        "Слишком много попыток входа "
+                        f"({settings.auth_rate_limit_max_requests} за {auth_window} сек). "
+                        "Повторите позже."
+                    ),
+                )
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content=payload.model_dump(),
+                )
+            auth_timestamps.append(now)
+            return await call_next(request)
+
         window = settings.rate_limit_window_seconds
         timestamps = self._hits[client_ip]
 

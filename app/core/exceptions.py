@@ -22,12 +22,37 @@ class AppError(Exception):
         error: str,
         message: str,
         details: list[ErrorDetail] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.error = error
         self.message = message
         self.details = details or []
+        self.headers = headers or {}
+
+
+class UnauthorizedError(AppError):
+    """Raised when authentication credentials are missing or invalid (HTTP 401)."""
+
+    def __init__(self, message: str = "Требуется аутентификация") -> None:
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            error="UNAUTHORIZED",
+            message=message,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+class ForbiddenError(AppError):
+    """Raised when an authenticated user lacks required permissions (HTTP 403)."""
+
+    def __init__(self, message: str = "Недостаточно прав для выполнения операции") -> None:
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            error="FORBIDDEN",
+            message=message,
+        )
 
 
 class NotFoundError(AppError):
@@ -77,7 +102,11 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=exc.message,
             details=exc.details,
         )
-        return JSONResponse(status_code=exc.status_code, content=payload.model_dump())
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=payload.model_dump(),
+            headers=exc.headers or None,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
