@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# Multi-stage Alpine Python 3.12 backend image (< 200 MB), deps layer before code, non-root user
+
+FROM python:3.12-alpine AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+# 1. Зависимости ставятся ДО копирования кода приложения (кэширование слоёв)
+COPY requirements.prod.txt ./
+RUN pip install --prefix=/install --no-cache-dir -r requirements.prod.txt
+
+FROM python:3.12-alpine AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN addgroup -S -g 1001 appgroup \
+    && adduser -S -u 1001 -G appgroup -H appuser
+
+COPY --from=builder /install /usr/local
+
+# 2. Копируем только runtime-код приложения
+COPY --chown=appuser:appgroup app ./app
+COPY --chown=appuser:appgroup alembic.ini ./
+COPY --chown=appuser:appgroup alembic ./alembic
+COPY --chown=appuser:appgroup db/seed.sql ./db/seed.sql
+COPY --chown=appuser:appgroup docker/api_entrypoint.py ./docker/api_entrypoint.py
+
+USER appuser
+
+EXPOSE 8000
+
+CMD ["python", "docker/api_entrypoint.py"]
