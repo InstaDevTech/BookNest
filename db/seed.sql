@@ -97,18 +97,19 @@ INSERT INTO book_genres (book_id, genre_id, is_primary) VALUES
     (29, 5, TRUE), (29, 3, FALSE),
     (30, 3, TRUE), (30, 1, FALSE);
 
--- 5. 10 пользователей (пользователи 9 и 10 специально без выдач для запроса «читатели без выдач»)
-INSERT INTO users (email, full_name, role, is_active) VALUES
-    ('ivan.petrov@edu.ektu.kz',    'Иван Петров',       'reader',    TRUE),
-    ('anna.sokolova@edu.ektu.kz',  'Анна Соколова',     'reader',    TRUE),
-    ('dmitry.volkov@edu.ektu.kz',  'Дмитрий Волков',    'reader',    TRUE),
-    ('elena.morozova@edu.ektu.kz', 'Елена Морозова',    'reader',    TRUE),
-    ('sergey.orlov@edu.ektu.kz',   'Сергей Орлов',      'reader',    TRUE),
-    ('olga.kuznetsova@edu.ektu.kz','Ольга Кузнецова',   'reader',    TRUE),
-    ('maxim.lebedev@edu.ektu.kz',  'Максим Лебедев',    'reader',    TRUE),
-    ('maria.novikova@edu.ektu.kz', 'Мария Новикова',    'librarian', TRUE),
-    ('alexey.zaitsev@edu.ektu.kz', 'Алексей Зайцев',    'reader',    TRUE),
-    ('natalia.belova@edu.ektu.kz', 'Наталья Белова',    'admin',     TRUE);
+-- 5. 10 пользователей (пароль всех тестовых аккаунтов: BookNest123, хранится как bcrypt-хеш)
+-- Пользователи 9 и 10 специально без выдач; пользователи 8 и 10 — библиотекари (librarian)
+INSERT INTO users (email, full_name, password_hash, role, is_active) VALUES
+    ('ivan.petrov@edu.ektu.kz',    'Иван Петров',       '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('anna.sokolova@edu.ektu.kz',  'Анна Соколова',     '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('dmitry.volkov@edu.ektu.kz',  'Дмитрий Волков',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('elena.morozova@edu.ektu.kz', 'Елена Морозова',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('sergey.orlov@edu.ektu.kz',   'Сергей Орлов',      '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('olga.kuznetsova@edu.ektu.kz','Ольга Кузнецова',   '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('maxim.lebedev@edu.ektu.kz',  'Максим Лебедев',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('maria.novikova@edu.ektu.kz', 'Мария Новикова',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'librarian', TRUE),
+    ('alexey.zaitsev@edu.ektu.kz', 'Алексей Зайцев',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'member',    TRUE),
+    ('natalia.belova@edu.ektu.kz', 'Наталья Белова',    '$2b$12$rRlX7MX3dvm.A23KILygtuC./6NBsYgGmXbYbZjMBZoVRJPeQ6LSi', 'librarian', TRUE);
 
 -- 6. 10 профилей (строго 1:1 с users)
 INSERT INTO profiles (user_id, phone, faculty, student_card_no, bio) VALUES
