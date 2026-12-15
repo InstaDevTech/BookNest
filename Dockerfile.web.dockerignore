@@ -1,0 +1,24 @@
+# Context ignore for frontend image (Dockerfile.web)
+.git
+.gitignore
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+node_modules
+dist
+app
+alembic
+alembic.ini
+db
+docs
+tests
+src/test
+requirements.txt
+requirements.prod.txt
+pyproject.toml
+openapi.json
+COMMITS.txt
+TASK.txt
