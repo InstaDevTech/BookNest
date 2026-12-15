@@ -4,7 +4,7 @@ export interface SpinnerProps {
 }
 
 export function Spinner({
-    title = 'Загружаем книги из Open Library...',
+    title = 'Загружаем книги из каталога...',
     subtitle = 'Пожалуйста, подождите, выполняется сетевой запрос.',
 }: SpinnerProps) {
     return (

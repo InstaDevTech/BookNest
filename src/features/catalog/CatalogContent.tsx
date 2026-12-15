@@ -75,7 +75,7 @@ export function CatalogContent({
     return (
         <section aria-labelledby="books-list-title" className="catalog-content">
             <div className="catalog-content-header">
-                <h2 id="books-list-title">Список книг (Open Library API)</h2>
+                <h2 id="books-list-title">Список книг</h2>
                 <div className="catalog-toolbar">
                     <p className="results-count" aria-live="polite">
                         {effectiveUiState === 'loading' && 'Загрузка данных...'}
