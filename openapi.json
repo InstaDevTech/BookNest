@@ -2410,6 +2410,14 @@
               1
             ]
           },
+          "author_name": {
+            "type": "string",
+            "title": "Author Name",
+            "description": "Полное имя автора книги",
+            "examples": [
+              "Роберт К. Мартин"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2434,6 +2442,7 @@
           "total_copies",
           "available_copies",
           "id",
+          "author_name",
           "created_at",
           "updated_at"
         ],
@@ -2604,15 +2613,15 @@
       },
       "ErrorResponse": {
         "properties": {
-          "error": {
+          "code": {
             "type": "string",
-            "title": "Error",
+            "title": "Code",
             "description": "Машиночитаемый код ошибки"
           },
           "message": {
             "type": "string",
             "title": "Message",
-            "description": "Краткое описание проблемы"
+            "description": "Человекочитаемое описание проблемы"
           },
           "details": {
             "items": {
@@ -2620,16 +2629,22 @@
             },
             "type": "array",
             "title": "Details",
-            "description": "Дополнительные сведения об ошибке"
+            "description": "Дополнительные сведения об ошибке по полям"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id",
+            "description": "Идентификатор запроса (совпадает с X-Request-ID)"
           }
         },
         "type": "object",
         "required": [
-          "error",
-          "message"
+          "code",
+          "message",
+          "request_id"
         ],
         "title": "ErrorResponse",
-        "description": "Unified error response format returned by centralized exception handlers."
+        "description": "Unified error response format (code, message, details, request_id)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -2743,6 +2758,11 @@
             "title": "Book Id",
             "description": "Идентификатор книги"
           },
+          "book_title": {
+            "type": "string",
+            "title": "Book Title",
+            "description": "Название выданной книги"
+          },
           "user_id": {
             "type": "integer",
             "minimum": 1.0,
@@ -2789,6 +2809,7 @@
         "required": [
           "id",
           "book_id",
+          "book_title",
           "user_id",
           "borrowed_at",
           "due_date",
