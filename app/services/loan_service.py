@@ -5,8 +5,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.models.loan import Loan
+from app.models.user import User
 from app.repositories.book_repository import BookRepository
 from app.repositories.loan_repository import LoanRepository
 from app.schemas.loan import LoanCreate
@@ -27,8 +28,16 @@ class LoanService:
         self._loan_repo = loan_repo
         self._book_repo = book_repo
 
-    def list_loans(self, *, offset: int = 0, limit: int = 10) -> tuple[list[Loan], int]:
-        return self._loan_repo.list(offset=offset, limit=limit)
+    def list_loans(
+        self,
+        *,
+        current_user: User,
+        offset: int = 0,
+        limit: int = 10,
+    ) -> tuple[list[Loan], int]:
+        """Librarian sees all loans; member sees only their own loans."""
+        owner_filter = None if current_user.role == "librarian" else current_user.id
+        return self._loan_repo.list(user_id=owner_filter, offset=offset, limit=limit)
 
     def list_overdue_loans(
         self,
@@ -39,19 +48,21 @@ class LoanService:
         """Fetch overdue loan report rows from PostgreSQL VIEW v_overdue_loans."""
         return self._loan_repo.list_overdue_from_view(offset=offset, limit=limit)
 
-    def issue_loan(self, payload: LoanCreate) -> Loan:
+    def issue_loan(self, payload: LoanCreate, *, current_user: User) -> Loan:
         """Issue a book in one atomic transaction with row lock (SELECT FOR UPDATE).
 
-        Verifies that both user and book exist, checks ``available_copies > 0``
-        (raising HTTP 409 Conflict otherwise), decrements ``available_copies``,
-        and inserts the ``loans`` row atomically.
+        Members can only borrow for themselves; librarians may issue for any user_id.
         """
-        user = self._loan_repo.get_user_by_id(payload.user_id)
+        target_user_id = payload.user_id if payload.user_id is not None else current_user.id
+        if current_user.role != "librarian" and target_user_id != current_user.id:
+            raise ForbiddenError("Читатель может оформлять выдачу только на себя")
+
+        user = self._loan_repo.get_user_by_id(target_user_id)
         if user is None:
-            raise NotFoundError("Пользователь", payload.user_id)
+            raise NotFoundError("Пользователь", target_user_id)
         if not user.is_active:
             raise ConflictError(
-                f"Пользователь с id={payload.user_id} неактивен и не может брать книги",
+                f"Пользователь с id={target_user_id} неактивен и не может брать книги",
                 field="user_id",
             )
 

@@ -4,8 +4,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
-from app.core.dependencies import PaginationParams, get_book_service, parse_sort_param
+from app.core.dependencies import (
+    PaginationParams,
+    get_book_service,
+    parse_sort_param,
+    require_role,
+)
 from app.models.book import Book
+from app.models.user import User
 from app.schemas.book import BookCreate, BookGenre, BookRead, BookUpdate
 from app.schemas.common import ErrorResponse, PaginatedResponse
 from app.services.book_service import BookService
@@ -110,6 +116,8 @@ def get_book(
         "уникальность ISBN (409 при дублировании) и ограничения Pydantic (422)."
     ),
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         404: {"model": ErrorResponse, "description": "Указанный автор не найден"},
         409: {"model": ErrorResponse, "description": "Книга с таким ISBN уже существует"},
         422: {"model": ErrorResponse, "description": "Ошибка валидации данных"},
@@ -119,6 +127,7 @@ def get_book(
 def create_book(
     payload: BookCreate,
     book_service: Annotated[BookService, Depends(get_book_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Book:
     """Create a new book."""
     return book_service.create_book(payload)
@@ -135,6 +144,8 @@ def create_book(
         "уникальность ISBN (409) и согласованность экземпляров (422)."
     ),
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         404: {"model": ErrorResponse, "description": "Книга или указанный автор не найдены"},
         409: {"model": ErrorResponse, "description": "Конфликт уникальности ISBN"},
         422: {"model": ErrorResponse, "description": "Ошибка валидации данных"},
@@ -145,6 +156,7 @@ def update_book(
     book_id: Annotated[int, Path(ge=1, description="Идентификатор книги", examples=[1])],
     payload: BookUpdate,
     book_service: Annotated[BookService, Depends(get_book_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Book:
     """Partially update an existing book."""
     return book_service.update_book(book_id, payload)
@@ -157,6 +169,8 @@ def update_book(
     summary="Удаление книги",
     description="Удаляет книгу из каталога и возвращает пустой ответ с кодом 204 No Content.",
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         404: {"model": ErrorResponse, "description": "Книга не найдена"},
         409: {"model": ErrorResponse, "description": "Нельзя удалить книгу с историей выдач"},
         422: {"model": ErrorResponse, "description": "Некорректный идентификатор"},
@@ -166,6 +180,7 @@ def update_book(
 def delete_book(
     book_id: Annotated[int, Path(ge=1, description="Идентификатор книги", examples=[1])],
     book_service: Annotated[BookService, Depends(get_book_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Response:
     """Delete a book and return an empty 204 response."""
     book_service.delete_book(book_id)

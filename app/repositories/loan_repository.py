@@ -17,16 +17,21 @@ class LoanRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def list(self, *, offset: int = 0, limit: int = 10) -> tuple[list[Loan], int]:
-        """Return paginated loans ordered newest-first with eager-loaded book and user."""
-        total = int(self._session.scalar(select(func.count(Loan.id))) or 0)
-        stmt = (
-            select(Loan)
-            .options(selectinload(Loan.book), selectinload(Loan.user))
-            .order_by(desc(Loan.borrowed_at), desc(Loan.id))
-            .offset(offset)
-            .limit(limit)
-        )
+    def list(
+        self,
+        *,
+        user_id: int | None = None,
+        offset: int = 0,
+        limit: int = 10,
+    ) -> tuple[list[Loan], int]:
+        """Return paginated loans ordered newest-first (optionally filtered by user_id)."""
+        count_stmt = select(func.count(Loan.id))
+        stmt = select(Loan).options(selectinload(Loan.book), selectinload(Loan.user))
+        if user_id is not None:
+            count_stmt = count_stmt.where(Loan.user_id == user_id)
+            stmt = stmt.where(Loan.user_id == user_id)
+        total = int(self._session.scalar(count_stmt) or 0)
+        stmt = stmt.order_by(desc(Loan.borrowed_at), desc(Loan.id)).offset(offset).limit(limit)
         return list(self._session.scalars(stmt).all()), total
 
     def list_overdue_from_view(

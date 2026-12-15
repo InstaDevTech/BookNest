@@ -9,8 +9,10 @@ from app.core.dependencies import (
     get_author_service,
     get_book_service,
     parse_sort_param,
+    require_role,
 )
 from app.models.author import Author
+from app.models.user import User
 from app.routers.books import BOOK_SORT_FIELDS
 from app.schemas.author import AuthorCreate, AuthorRead, AuthorUpdate
 from app.schemas.book import BookGenre, BookRead
@@ -169,6 +171,8 @@ def list_author_books(
         "409 Conflict при дублировании пары (full_name, birth_year) и 422 при ошибках валидации."
     ),
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         409: {"model": ErrorResponse, "description": "Автор уже существует"},
         422: {"model": ErrorResponse, "description": "Ошибка валидации данных"},
         429: {"model": ErrorResponse, "description": "Превышен лимит запросов"},
@@ -177,6 +181,7 @@ def list_author_books(
 def create_author(
     payload: AuthorCreate,
     author_service: Annotated[AuthorService, Depends(get_author_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Author:
     """Create a new author."""
     return author_service.create_author(payload)
@@ -189,6 +194,8 @@ def create_author(
     summary="Частичное обновление автора",
     description="Обновляет только переданные поля автора. Возвращает 404, 409 или 422 при ошибках.",
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         404: {"model": ErrorResponse, "description": "Автор не найден"},
         409: {"model": ErrorResponse, "description": "Конфликт уникальности автора"},
         422: {"model": ErrorResponse, "description": "Ошибка валидации данных"},
@@ -199,6 +206,7 @@ def update_author(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
     payload: AuthorUpdate,
     author_service: Annotated[AuthorService, Depends(get_author_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Author:
     """Partially update an existing author."""
     return author_service.update_author(author_id, payload)
@@ -214,6 +222,8 @@ def update_author(
         "Если у автора есть связанные книги в каталоге — возвращает 409 Conflict."
     ),
     responses={
+        401: {"model": ErrorResponse, "description": "Требуется аутентификация"},
+        403: {"model": ErrorResponse, "description": "Требуется роль librarian"},
         404: {"model": ErrorResponse, "description": "Автор не найден"},
         409: {
             "model": ErrorResponse,
@@ -226,6 +236,7 @@ def update_author(
 def delete_author(
     author_id: Annotated[int, Path(ge=1, description="Идентификатор автора", examples=[1])],
     author_service: Annotated[AuthorService, Depends(get_author_service)],
+    _librarian: Annotated[User, Depends(require_role("librarian"))],
 ) -> Response:
     """Delete an author if they have no associated books."""
     author_service.delete_author(author_id)
