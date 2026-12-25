@@ -1,21 +1,50 @@
 services:
-  postgres:
+  db:
     image: postgres:16-alpine
-    container_name: booknest_postgres
+    container_name: booknest_db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-booknest}
-      POSTGRES_USER: ${POSTGRES_USER:-booknest}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-booknest_dev}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - booknest_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-booknest} -d ${POSTGRES_DB:-booknest}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: booknest-api:latest
+    container_name: booknest_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BOOKNEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      BOOKNEST_SQL_ECHO: ${BOOKNEST_SQL_ECHO:-false}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      BOOKNEST_ACCESS_TOKEN_EXPIRE_MINUTES: ${BOOKNEST_ACCESS_TOKEN_EXPIRE_MINUTES:-20}
+      BOOKNEST_REFRESH_TOKEN_EXPIRE_DAYS: ${BOOKNEST_REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      BOOKNEST_CORS_ORIGINS: ${BOOKNEST_CORS_ORIGINS:-["http://localhost:8080"]}
+    # Порт API намеренно НЕ публикуется наружу — доступ только через Nginx (web)
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: booknest-web:latest
+    container_name: booknest_web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
 
 volumes:
   booknest_pgdata:

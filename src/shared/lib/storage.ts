@@ -40,7 +40,7 @@ export function loadInitialWishlist(): WishlistItem[] {
             return {
                 id: String(item),
                 title: `Книга #${String(item)}`,
-                author: 'Open Library',
+                author: 'Автор не указан',
             };
         });
 }

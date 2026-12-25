@@ -49,7 +49,7 @@ export function FiltersPanel({
                             type="search"
                             id="search-input"
                             name="query"
-                            placeholder="Например, Достоевский (мин. 2 символа)"
+                            placeholder="Например, Чистый код (мин. 2 символа)"
                             minLength={minQueryLength}
                             className="form-control"
                             value={searchDraft}
